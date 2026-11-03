@@ -36,6 +36,9 @@ class SecurityPolicy:
     CRITICAL_ACTIONS = {
         "DELETE_FILE",
         "OVERWRITE_FILE",
+        "CLOSE_APP",
+        "TERMINATE_APP",
+        "ORGANIZE_FOLDER",
         "REBOOT_PC",
         "SHUTDOWN_PC",
         "LOCK_WORKSTATION",

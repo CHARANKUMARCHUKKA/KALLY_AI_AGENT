@@ -7,6 +7,7 @@ from typing import Dict, Any, Optional
 from kally.config import Config
 from kally.core.memory import MemoryManager
 from kally.tools.registry import ToolRegistry
+from agents.pc_agent.agent import PCAgent
 from .model_router import ModelRouter, LanguageType
 from .task_planner import TaskPlanner
 from .event_bus import bus
@@ -17,6 +18,7 @@ class KallyOrchestrator:
     def __init__(self, memory: MemoryManager = None):
         self.memory = memory or MemoryManager()
         self.tools = ToolRegistry(self.memory)
+        self.pc_agent = PCAgent()
         self.router = ModelRouter()
         self.planner = TaskPlanner()
 
@@ -125,48 +127,78 @@ class KallyOrchestrator:
     def _handle_fast_intent(self, text: str, user_confirmed: bool) -> Optional[Dict[str, Any]]:
         t = text.lower()
 
-        # Telemetry / Health
-        if any(w in t for w in ["system status", "telemetry", "pc health", "hardware stats", "cpu usage"]):
-            data = self.tools.execute("get_system_telemetry", {})
-            c_note = f" (Note: Drive C has {data['disk_c_free_gb']} GB left; all Kally models are locked to Drive D)." if data.get("c_drive_warning") else ""
+        # 1. Telemetry / Health & GPU NVML
+        if any(w in t for w in ["system status", "telemetry", "pc health", "hardware stats", "cpu usage", "gpu status", "gpu temp"]):
+            res = self.pc_agent.execute_directive("GET_TELEMETRY")
+            data = res.get("data", {})
+            gpu = data.get("gpu", {})
+            gpu_str = f", GPU is at {gpu.get('temperature_c', 44)}°C ({gpu.get('vram_used_mb', 0)} MB VRAM used)" if gpu else ""
+            c_note = f" (Note: Drive C has {data.get('system_disk_c_free_gb')} GB left; models quarantined on D:)." if data.get("c_drive_low") else ""
             msg = (
-                f"All systems nominal, {Config.USER_NAME}. CPU load is {data['cpu_percent']}%, "
-                f"RAM usage is {data['ram_percent']}% ({data['ram_used_gb']} GB used), "
-                f"and {data['disk_free_gb']} GB are available on primary Drive D{c_note}"
+                f"All systems nominal, {Config.USER_NAME}. CPU load is {data.get('cpu_percent')}%, "
+                f"RAM usage is {data.get('ram_percent')}% ({data.get('ram_used_gb')} GB used){gpu_str}, "
+                f"and {data.get('primary_disk_d_free_gb')} GB are free on primary Drive D{c_note}"
             )
             return {"response": msg, "tool": "get_system_telemetry", "data": data}
 
-        # Screenshot
+        # 2. Screenshot
         if any(w in t for w in ["take screenshot", "capture screen", "screenshot"]):
-            res = self.tools.execute("take_screenshot", {})
-            return {"response": f"Screen capture recorded successfully, {Config.USER_NAME}.", "tool": "take_screenshot"}
+            res = self.pc_agent.execute_directive("TAKE_SCREENSHOT")
+            return {"response": f"{res.get('result')}, {Config.USER_NAME}.", "tool": "take_screenshot"}
 
-        # Lock Station (Guarded action)
+        # 3. Lock Workstation (Guarded action)
         if any(w in t for w in ["lock pc", "lock computer", "lock screen", "lock workstation"]):
-            guard_res = ApprovalGate.execute_guarded(
-                action_type="LOCK_WORKSTATION",
-                target="host_workstation",
-                execution_func=lambda: self.tools.execute("lock_workstation", {}),
-                user_confirmed=user_confirmed,
-                actor="Kally"
-            )
-            if guard_res.get("blocked"):
-                return {"response": guard_res["reason"], "tool": "lock_workstation", "blocked": True}
+            res = self.pc_agent.execute_directive("LOCK_WORKSTATION", user_confirmed=user_confirmed)
+            if res.get("status") == "blocked":
+                return {"response": res.get("reason"), "tool": "lock_workstation", "blocked": True}
             return {"response": f"Workstation locked securely, {Config.USER_NAME}.", "tool": "lock_workstation"}
 
-        # App Launcher
+        # 4. Close Application (Guarded action)
+        if t.startswith("close ") or t.startswith("terminate ") or t.startswith("kill "):
+            app = t.replace("close ", "").replace("terminate ", "").replace("kill ", "").strip()
+            res = self.pc_agent.execute_directive("CLOSE_APP", {"app_name": app}, user_confirmed=user_confirmed)
+            if res.get("status") == "blocked":
+                return {"response": res.get("reason"), "tool": "close_app", "blocked": True}
+            return {"response": f"{res.get('result', 'Application closed.')}, {Config.USER_NAME}.", "tool": "close_app"}
+
+        # 5. List Running Applications
+        if any(w in t for w in ["running apps", "list apps", "list processes", "running processes"]):
+            res = self.pc_agent.execute_directive("LIST_APPS")
+            procs = res.get("processes", [])
+            lines = [f"- {p['name']} (PID: {p['pid']}, RAM: {p['memory_pct']}%)" for p in procs[:8]]
+            msg = f"Currently active primary processes, {Config.USER_NAME}:\n" + "\n".join(lines)
+            return {"response": msg, "tool": "list_running_apps", "data": procs}
+
+        # 6. Organize Downloads (Guarded action)
+        if any(w in t for w in ["organize downloads", "clean downloads", "sort downloads"]):
+            res = self.pc_agent.execute_directive("ORGANIZE_DOWNLOADS", user_confirmed=user_confirmed)
+            if res.get("status") == "blocked":
+                return {"response": res.get("reason"), "tool": "organize_downloads", "blocked": True}
+            counts = res.get("result", {})
+            summary = ", ".join(f"{cat}: {cnt}" for cat, cnt in counts.items() if cnt > 0)
+            return {"response": f"Downloads organized successfully, {Config.USER_NAME}. Sorted: {summary or 'No new files'}.", "tool": "organize_downloads"}
+
+        # 7. Search Files on Drive D:
+        if t.startswith("search files ") or t.startswith("find file ") or t.startswith("find files "):
+            q = t.replace("search files ", "").replace("find file ", "").replace("find files ", "").strip()
+            res = self.pc_agent.execute_directive("SEARCH_FILES", {"query": q})
+            matches = res.get("matches", [])
+            lines = [f"- {m}" for m in matches[:6]]
+            return {"response": f"Search results for '{q}' on Drive D, {Config.USER_NAME}:\n" + "\n".join(lines), "tool": "search_files"}
+
+        # 8. App Launcher
         if t.startswith("open ") or t.startswith("launch "):
             app = t.replace("open ", "").replace("launch ", "").strip()
-            res = self.tools.execute("open_application", {"app_name": app})
-            return {"response": f"Initiating launch for {app}, {Config.USER_NAME}.", "tool": "open_application"}
+            res = self.pc_agent.execute_directive("LAUNCH_APP", {"app_name": app})
+            return {"response": f"{res.get('result', f'Initiating launch for {app}')}, {Config.USER_NAME}.", "tool": "open_application"}
 
-        # Time
+        # 9. Time
         if any(w in t for w in ["what time is it", "current time", "what's the time"]):
             from kally.tools.web_tools import WebTools
             curr_time = WebTools.get_current_time()
             return {"response": f"It is currently {curr_time}, {Config.USER_NAME}.", "tool": "get_current_time"}
 
-        # Memory listing
+        # 10. Memory listing
         if any(w in t for w in ["what do you remember", "list facts", "show memory"]):
             facts = self.memory.list_all_facts()
             if not facts:
