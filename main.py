@@ -1,0 +1,134 @@
+"""
+KALLY - Autonomous Personal AI Assistant (JARVIS-class).
+Entry point and orchestration script.
+"""
+
+import sys
+import argparse
+import asyncio
+import threading
+import time
+import uvicorn
+from kally.config import Config
+from kally.voice.sfx import SoundEffects
+from kally.voice.tts import TextToSpeech
+from kally.core.brain import HybridBrain
+from kally.tools.system_tools import SystemTools
+from kally.ui.app_window import launch_hud_window
+
+BANNER = r"""
+  ██╗  ██╗ █████╗ ██╗     ██╗  ██╗   ██╗
+  ██║ ██╔╝██╔══██╗██║     ██║  ╚██╗ ██╔╝
+  █████═╝ ███████║██║     ██║   ╚████╔╝ 
+  ██╔═██╗ ██╔══██║██║     ██║    ╚██╔╝  
+  ██║ ╚██╗██║  ██║███████╗███████╗██║   
+  ╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝╚═╝   
+      >> PERSONAL OPERATING SYSTEM <<
+"""
+
+
+def run_hud_server():
+    """Runs Uvicorn server hosting the HUD and WebSocket backend."""
+    uvicorn.run(
+        "kally.ui.server:app",
+        host=Config.HUD_HOST,
+        port=Config.HUD_PORT,
+        log_level="warning"
+    )
+
+
+async def cli_session():
+    """Runs a direct interactive terminal chat session with Kally."""
+    brain = HybridBrain()
+    tts = TextToSpeech()
+    print(BANNER)
+    print(f"[{Config.ASSISTANT_NAME} Core Online] Operating in {Config.AI_MODE.upper()} mode.")
+    print("Type 'exit' or 'quit' to terminate. Enter commands or natural language.\n")
+    SoundEffects.startup()
+
+    while True:
+        try:
+            user_input = input(f"{Config.USER_NAME} >> ").strip()
+            if not user_input:
+                continue
+            if user_input.lower() in ("exit", "quit", "q"):
+                print(f"[{Config.ASSISTANT_NAME}] Shutting down. Have a pleasant day, {Config.USER_NAME}.")
+                break
+
+            print(f"[{Config.ASSISTANT_NAME} Processing...]")
+            result = brain.process_user_input(user_input)
+            response = result.get("response", "")
+            print(f"\n{Config.ASSISTANT_NAME} >> {response}\n")
+
+            if Config.ENABLE_VOICE_OUT and response:
+                tts.speak(response)
+
+        except (KeyboardInterrupt, EOFError):
+            print("\nSession ended.")
+            break
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Kally - Personal AI Assistant")
+    parser.add_argument("--cli", action="store_true", help="Launch interactive CLI mode only")
+    parser.add_argument("--test-voice", action="store_true", help="Test neural voice synthesis")
+    parser.add_argument("--status", action="store_true", help="Display system telemetry and diagnostics")
+    parser.add_argument("--port", type=int, default=Config.HUD_PORT, help="Port for the Desktop HUD")
+    args = parser.parse_args()
+
+    if args.status:
+        telemetry = SystemTools.get_telemetry()
+        print(f"Kally System Diagnostics:")
+        print(f"  CPU Usage:    {telemetry['cpu_percent']}%")
+        print(f"  RAM Usage:    {telemetry['ram_percent']}% ({telemetry['ram_used_gb']} / {telemetry['ram_total_gb']} GB)")
+        print(f"  Disk Free:    {telemetry['disk_free_gb']} GB")
+        print(f"  AI Mode:      {Config.AI_MODE}")
+        print(f"  Cloud Engine: {Config.CLOUD_PROVIDER}")
+        return
+
+    if args.test_voice:
+        print("[Voice Test] Synthesizing speech via Edge-TTS...")
+        tts = TextToSpeech()
+        tts.speak(f"Greetings, {Config.USER_NAME}. All systems are functioning within optimal parameters.", blocking=True)
+        print("[Voice Test] Complete.")
+        return
+
+    if args.cli:
+        asyncio.run(cli_session())
+        return
+
+    # Default Mode: Launch Full Desktop HUD + Server
+    print(BANNER)
+    print(f"[*] Initializing {Config.ASSISTANT_NAME} Neural Architecture...")
+    print(f"[*] Engine Mode:    {Config.AI_MODE.upper()}")
+    print(f"[*] HUD Interface:  http://{Config.HUD_HOST}:{Config.HUD_PORT}")
+    print(f"[*] Starting core server and launch sequence...\n")
+
+    # Play startup chime
+    SoundEffects.startup()
+
+    # Start Uvicorn in background thread
+    server_thread = threading.Thread(target=run_hud_server, daemon=True)
+    server_thread.start()
+
+    # Allow server to bind
+    time.sleep(1.2)
+
+    # Launch HUD Window
+    if Config.AUTO_OPEN_HUD:
+        print(f"[*] Launching Desktop HUD Window...")
+        launch_hud_window()
+
+    print(f"\n[+] {Config.ASSISTANT_NAME} is active and standing by.")
+    print("Press Ctrl+C to terminate.")
+
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print(f"\n[*] {Config.ASSISTANT_NAME} shutting down safely.")
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
