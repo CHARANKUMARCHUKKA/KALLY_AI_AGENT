@@ -5,6 +5,7 @@ python-dotenv>=1.0.0
 
 # LLM Providers
 google-genai>=1.0.0
+boto3>=1.34.0
 
 # Voice & Audio
 edge-tts>=6.1.10

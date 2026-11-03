@@ -24,12 +24,12 @@ class SecurityPolicy:
         "spotify"
     }
 
-    # Directories approved for reading/modifying without system alert
+    # Directories approved for reading/modifying without system alert (strictly focused on D: drive)
     APPROVED_DIRECTORIES = {
         Path("D:/CHERRY/Pro/KALLY").resolve(),
-        Path("C:/Users/USER/Downloads").resolve(),
-        Path("C:/Users/USER/Documents").resolve(),
-        Path("C:/Users/USER/Desktop").resolve(),
+        Path("D:/CHERRY").resolve(),
+        Path("D:/OllamaModels").resolve(),
+        Path("D:/").resolve(),
     }
 
     # Critical actions requiring explicit user confirmation

@@ -15,10 +15,18 @@ from ..config import DATA_DIR
 class SystemTools:
     @staticmethod
     def get_telemetry() -> Dict[str, Any]:
-        """Returns live hardware & system stats (CPU, RAM, Disk, Battery, Time)."""
+        """Returns live hardware & system stats (CPU, RAM, Disks, Battery, Time).
+        Prioritizes D: drive (high capacity) and monitors C: drive for low-storage warnings.
+        """
         cpu_pct = psutil.cpu_percent(interval=0.1)
         ram = psutil.virtual_memory()
-        disk = psutil.disk_usage("C:\\")
+
+        # Monitor D: (Primary) and C: (System)
+        disk_d = psutil.disk_usage("D:\\") if os.path.exists("D:\\") else None
+        disk_c = psutil.disk_usage("C:\\") if os.path.exists("C:\\") else None
+
+        d_free = round(disk_d.free / (1024 ** 3), 2) if disk_d else 0.0
+        c_free = round(disk_c.free / (1024 ** 3), 2) if disk_c else 0.0
 
         battery_info = None
         if hasattr(psutil, "sensors_battery"):
@@ -36,7 +44,9 @@ class SystemTools:
             "ram_used_gb": round((ram.total - ram.available) / (1024 ** 3), 2),
             "ram_total_gb": round(ram.total / (1024 ** 3), 2),
             "ram_percent": ram.percent,
-            "disk_free_gb": round(disk.free / (1024 ** 3), 2),
+            "disk_free_gb": d_free,              # D: drive capacity
+            "disk_c_free_gb": c_free,            # C: drive capacity
+            "c_drive_warning": c_free < 25.0,    # Alert if C: has < 25 GB left
             "battery": battery_info
         }
 
@@ -114,8 +124,8 @@ class SystemTools:
             return f"Error capturing screen: {e}"
 
     @staticmethod
-    def search_files(filename_query: str, root_dir: str = "C:\\Users\\USER") -> List[str]:
-        """Searches for files matching the given name pattern."""
+    def search_files(filename_query: str, root_dir: str = "D:\\") -> List[str]:
+        """Searches for files matching the given name pattern (defaults to D: drive)."""
         results = []
         try:
             path = Path(root_dir)

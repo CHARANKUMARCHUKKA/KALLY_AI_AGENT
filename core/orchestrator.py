@@ -75,10 +75,11 @@ class KallyOrchestrator:
         # Telemetry / Health
         if any(w in t for w in ["system status", "telemetry", "pc health", "hardware stats", "cpu usage"]):
             data = self.tools.execute("get_system_telemetry", {})
+            c_note = f" (Note: Drive C has {data['disk_c_free_gb']} GB left; all Kally models are locked to Drive D)." if data.get("c_drive_warning") else ""
             msg = (
                 f"All systems nominal, {Config.USER_NAME}. CPU load is {data['cpu_percent']}%, "
                 f"RAM usage is {data['ram_percent']}% ({data['ram_used_gb']} GB used), "
-                f"and {data['disk_free_gb']} GB remain free on primary disk."
+                f"and {data['disk_free_gb']} GB are available on primary Drive D{c_note}"
             )
             return {"response": msg, "tool": "get_system_telemetry", "data": data}
 

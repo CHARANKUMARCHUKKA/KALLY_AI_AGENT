@@ -112,12 +112,15 @@ def main():
 
     if args.status:
         telemetry = SystemTools.get_telemetry()
+        c_flag = " [LOW SPACE WARNING]" if telemetry.get("c_drive_warning") else ""
         print(f"Kally System Diagnostics:")
-        print(f"  CPU Usage:    {telemetry['cpu_percent']}%")
-        print(f"  RAM Usage:    {telemetry['ram_percent']}% ({telemetry['ram_used_gb']} / {telemetry['ram_total_gb']} GB)")
-        print(f"  Disk Free:    {telemetry['disk_free_gb']} GB")
-        print(f"  AI Mode:      {Config.AI_MODE}")
-        print(f"  Cloud Engine: {Config.CLOUD_PROVIDER}")
+        print(f"  CPU Usage:       {telemetry['cpu_percent']}%")
+        print(f"  RAM Usage:       {telemetry['ram_percent']}% ({telemetry['ram_used_gb']} / {telemetry['ram_total_gb']} GB)")
+        print(f"  Primary Disk D:  {telemetry['disk_free_gb']} GB Free (All Kally storage & models)")
+        print(f"  System Disk C:   {telemetry['disk_c_free_gb']} GB Free{c_flag}")
+        print(f"  AI Mode:         {Config.AI_MODE.upper()}")
+        print(f"  Cloud Service:   AWS Bedrock (Region: {Config.AWS_REGION})")
+        print(f"  Local GPU:       NVIDIA GeForce RTX 3050 (6GB VRAM)")
         return
 
     if args.test_voice:
