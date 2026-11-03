@@ -112,6 +112,7 @@ async def cli_session():
 def main():
     parser = argparse.ArgumentParser(description="Kally - Personal AI Assistant")
     parser.add_argument("--cli", action="store_true", help="Launch interactive CLI mode only")
+    parser.add_argument("--voice", action="store_true", help="Launch interactive spoken voice dialogue mode")
     parser.add_argument("--test-voice", action="store_true", help="Test neural voice synthesis")
     parser.add_argument("--status", action="store_true", help="Display system telemetry and diagnostics")
     parser.add_argument("--port", type=int, default=None, help="Port for the Desktop HUD")
@@ -141,6 +142,26 @@ def main():
     if args.cli:
         asyncio.run(cli_session())
         return
+
+    if args.voice:
+        from agents.voice_agent.agent import VoiceAgent
+        print(BANNER)
+        print(f"[*] Activating Kally Bilingual Voice Agent (English + Telugu)...")
+        print(f"[*] Speak clearly into your microphone when prompted.")
+        print(f"[*] Press Ctrl+C to terminate voice session.\n")
+        agent = VoiceAgent()
+        SoundEffects.startup()
+        try:
+            while True:
+                print(f"\n[Kally Listening...] (Say your directive or ask a question in English or Telugu)")
+                res = agent.listen_and_respond()
+                if res:
+                    print(f"Heard: '{res['input_text']}'")
+                    print(f"Kally [{res['language'].upper()}]: {res['response']}")
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            print(f"\n[*] Voice session closed.")
+            return
 
     # Default Mode: Launch Full Desktop HUD + Server
     target_port = args.port or Config.HUD_PORT
