@@ -12,3 +12,4 @@ if not exist "venv\Scripts\python.exe" (
 echo [Starting Kally Core & Desktop HUD...]
 venv\Scripts\python.exe main.py
 pause
+

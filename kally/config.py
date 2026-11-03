@@ -56,3 +56,4 @@ class Config:
 
     # Memory & Database
     DB_PATH = DATA_DIR / "kally_memory.db"
+

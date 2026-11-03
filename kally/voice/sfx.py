@@ -54,3 +54,4 @@ class SoundEffects:
             cls._play_tone(700, 60)
             cls._play_tone(1050, 90)
         threading.Thread(target=run, daemon=True).start()
+

@@ -141,3 +141,4 @@ class ToolRegistry:
             return self._tools[name](**args)
         except Exception as e:
             return f"Error executing tool '{name}': {str(e)}"
+

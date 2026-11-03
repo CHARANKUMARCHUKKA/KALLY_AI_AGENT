@@ -332,3 +332,4 @@ userInput.addEventListener('keydown', (e) => {
 window.addEventListener('load', () => {
   connectWebSocket();
 });
+

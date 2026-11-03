@@ -119,3 +119,4 @@ KALLY/
 ├── start_kally.bat             # One-click Windows launcher
 └── requirements.txt            # Python dependencies
 ```
+

@@ -45,8 +45,8 @@ class SystemTools:
         """Launches a desktop application by name or common alias."""
         app_name_lower = app_name.lower().strip()
         app_map = {
-            "browser": "start msedge",
-            "edge": "start msedge",
+            "browser": "start explorer https://www.google.com",
+            "edge": "start explorer microsoft-edge:",
             "chrome": "start chrome",
             "code": "code",
             "vscode": "code",

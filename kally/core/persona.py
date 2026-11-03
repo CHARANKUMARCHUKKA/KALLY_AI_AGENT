@@ -28,3 +28,4 @@ def get_system_prompt(user_facts: list[str] | None = None) -> str:
 
 When answering, respond in clean, natural prose ready for voice readout as well as visual display. Keep spoken responses punchy (1-3 sentences) unless asked for an in-depth breakdown.
 """
+

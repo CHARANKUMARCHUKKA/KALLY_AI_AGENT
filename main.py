@@ -6,8 +6,10 @@ Entry point and orchestration script.
 import sys
 import argparse
 import asyncio
+import socket
 import threading
 import time
+import httpx
 import uvicorn
 from kally.config import Config
 from kally.voice.sfx import SoundEffects
@@ -27,14 +29,44 @@ BANNER = r"""
 """
 
 
-def run_hud_server():
+def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
+    """Checks whether a port is currently occupied."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((host, port)) == 0
+
+
+def find_available_port(start_port: int, host: str = "127.0.0.1", max_attempts: int = 15) -> int:
+    """Finds the next free port on the host."""
+    for p in range(start_port, start_port + max_attempts):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind((host, p))
+                return p
+            except OSError:
+                continue
+    return start_port
+
+
+def is_kally_running(port: int, host: str = "127.0.0.1") -> bool:
+    """Checks if a previously launched Kally server is responding."""
+    try:
+        resp = httpx.get(f"http://{host}:{port}/api/telemetry", timeout=1.0)
+        return resp.status_code == 200
+    except Exception:
+        return False
+
+
+def run_hud_server(port: int):
     """Runs Uvicorn server hosting the HUD and WebSocket backend."""
-    uvicorn.run(
+    config = uvicorn.Config(
         "kally.ui.server:app",
         host=Config.HUD_HOST,
-        port=Config.HUD_PORT,
+        port=port,
         log_level="warning"
     )
+    server = uvicorn.Server(config)
+    server.run()
 
 
 async def cli_session():
@@ -73,7 +105,7 @@ def main():
     parser.add_argument("--cli", action="store_true", help="Launch interactive CLI mode only")
     parser.add_argument("--test-voice", action="store_true", help="Test neural voice synthesis")
     parser.add_argument("--status", action="store_true", help="Display system telemetry and diagnostics")
-    parser.add_argument("--port", type=int, default=Config.HUD_PORT, help="Port for the Desktop HUD")
+    parser.add_argument("--port", type=int, default=None, help="Port for the Desktop HUD")
     args = parser.parse_args()
 
     if args.status:
@@ -98,9 +130,26 @@ def main():
         return
 
     # Default Mode: Launch Full Desktop HUD + Server
+    target_port = args.port or Config.HUD_PORT
     print(BANNER)
     print(f"[*] Initializing {Config.ASSISTANT_NAME} Neural Architecture...")
     print(f"[*] Engine Mode:    {Config.AI_MODE.upper()}")
+
+    # Check port availability
+    if is_port_in_use(target_port, Config.HUD_HOST):
+        if is_kally_running(target_port, Config.HUD_HOST):
+            print(f"[*] Kally Core is already running on http://{Config.HUD_HOST}:{target_port}")
+            print(f"[*] Launching Desktop HUD Window...")
+            launch_hud_window(target_port)
+            print(f"[+] Kally interface opened.")
+            return
+        else:
+            # Port occupied by another service, auto-fallback
+            alt_port = find_available_port(target_port + 1, Config.HUD_HOST)
+            print(f"[!] Port {target_port} occupied. Automatically routing to free port: {alt_port}")
+            target_port = alt_port
+
+    Config.HUD_PORT = target_port
     print(f"[*] HUD Interface:  http://{Config.HUD_HOST}:{Config.HUD_PORT}")
     print(f"[*] Starting core server and launch sequence...\n")
 
@@ -108,7 +157,7 @@ def main():
     SoundEffects.startup()
 
     # Start Uvicorn in background thread
-    server_thread = threading.Thread(target=run_hud_server, daemon=True)
+    server_thread = threading.Thread(target=run_hud_server, args=(target_port,), daemon=True)
     server_thread.start()
 
     # Allow server to bind
@@ -117,7 +166,7 @@ def main():
     # Launch HUD Window
     if Config.AUTO_OPEN_HUD:
         print(f"[*] Launching Desktop HUD Window...")
-        launch_hud_window()
+        launch_hud_window(target_port)
 
     print(f"\n[+] {Config.ASSISTANT_NAME} is active and standing by.")
     print("Press Ctrl+C to terminate.")
