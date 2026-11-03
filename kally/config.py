@@ -21,9 +21,10 @@ else:
 
 
 class Config:
-    # General
+    # General Identity
     ASSISTANT_NAME = os.getenv("KALLY_NAME", "Kally")
     USER_NAME = os.getenv("KALLY_USER", "Sir")
+    WAKE_WORD = os.getenv("KALLY_WAKE_WORD", "Hey Kally")
 
     # Brain / LLM Modes
     # Options: "hybrid", "cloud", "local"

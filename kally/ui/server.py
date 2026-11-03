@@ -9,7 +9,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from ..config import Config, DATA_DIR
-from ..core.brain import HybridBrain
+from ..core.orchestrator import KallyOrchestrator
 from ..voice.tts import TextToSpeech
 from ..voice.sfx import SoundEffects
 from ..tools.system_tools import SystemTools
@@ -17,8 +17,8 @@ from ..tools.system_tools import SystemTools
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app = FastAPI(title="Kally Desktop HUD")
 
-# Brain and TTS instances
-brain = HybridBrain()
+# Master Orchestrator
+orchestrator = KallyOrchestrator()
 tts = TextToSpeech()
 
 # Active WebSocket clients
@@ -74,22 +74,27 @@ async def websocket_endpoint(websocket: WebSocket):
                 SoundEffects.processing()
                 await broadcast_all({"type": "state_change", "state": "PROCESSING"})
 
-                # Process in brain (offload to thread to keep WebSocket loop ultra responsive)
-                result = await asyncio.to_thread(brain.process_user_input, user_text)
+                # Process via Master Orchestrator (offload to thread to keep WebSocket loop ultra responsive)
+                result = await asyncio.to_thread(orchestrator.process, user_text)
                 reply_text = result.get("response", "")
+                lang = result.get("language", "en")
 
                 # Broadcast speech & response
                 await broadcast_all({
                     "type": "assistant_message",
                     "text": reply_text,
-                    "tool": result.get("tool_executed")
+                    "tool": result.get("tool"),
+                    "engine": result.get("engine"),
+                    "language": lang
                 })
 
-                # Speak response
+                # Speak response with language-specific voice
                 if Config.ENABLE_VOICE_OUT and reply_text:
                     await broadcast_all({"type": "state_change", "state": "SPEAKING"})
                     try:
-                        audio_path = await tts.generate_speech_file(reply_text)
+                        voice_to_use = "te-IN-MohanNeural" if lang in ("te", "tanglish") else Config.TTS_VOICE
+                        dynamic_tts = TextToSpeech(voice=voice_to_use)
+                        audio_path = await dynamic_tts.generate_speech_file(reply_text)
                         await broadcast_all({
                             "type": "play_audio",
                             "url": f"/api/audio/latest?t={asyncio.get_event_loop().time()}"

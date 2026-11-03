@@ -14,7 +14,7 @@ import uvicorn
 from kally.config import Config
 from kally.voice.sfx import SoundEffects
 from kally.voice.tts import TextToSpeech
-from kally.core.brain import HybridBrain
+from kally.core.orchestrator import KallyOrchestrator
 from kally.tools.system_tools import SystemTools
 from kally.ui.app_window import launch_hud_window
 
@@ -71,8 +71,7 @@ def run_hud_server(port: int):
 
 async def cli_session():
     """Runs a direct interactive terminal chat session with Kally."""
-    brain = HybridBrain()
-    tts = TextToSpeech()
+    orchestrator = KallyOrchestrator()
     print(BANNER)
     print(f"[{Config.ASSISTANT_NAME} Core Online] Operating in {Config.AI_MODE.upper()} mode.")
     print("Type 'exit' or 'quit' to terminate. Enter commands or natural language.\n")
@@ -88,11 +87,14 @@ async def cli_session():
                 break
 
             print(f"[{Config.ASSISTANT_NAME} Processing...]")
-            result = brain.process_user_input(user_input)
+            result = orchestrator.process(user_input)
             response = result.get("response", "")
-            print(f"\n{Config.ASSISTANT_NAME} >> {response}\n")
+            lang = result.get("language", "en")
+            print(f"\n{Config.ASSISTANT_NAME} [{lang.upper()}] >> {response}\n")
 
             if Config.ENABLE_VOICE_OUT and response:
+                voice = "te-IN-MohanNeural" if lang in ("te", "tanglish") else Config.TTS_VOICE
+                tts = TextToSpeech(voice=voice)
                 tts.speak(response)
 
         except (KeyboardInterrupt, EOFError):
