@@ -14,7 +14,7 @@ import uvicorn
 from kally.config import Config
 from kally.voice.sfx import SoundEffects
 from kally.voice.tts import TextToSpeech
-from kally.core.orchestrator import KallyOrchestrator
+from core.orchestrator import KallyOrchestrator
 from kally.tools.system_tools import SystemTools
 from kally.ui.app_window import launch_hud_window
 

@@ -9,7 +9,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from ..config import Config, DATA_DIR
-from ..core.orchestrator import KallyOrchestrator
+from core.orchestrator import KallyOrchestrator
 from ..voice.tts import TextToSpeech
 from ..voice.sfx import SoundEffects
 from ..tools.system_tools import SystemTools
