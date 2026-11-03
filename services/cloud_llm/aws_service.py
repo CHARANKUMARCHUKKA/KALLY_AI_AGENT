@@ -1,14 +1,15 @@
 """
-AWS Bedrock Unified Converse Service for Kally.
+AWS Bedrock and Cloud Services for Kally.
 Region: AWS Mumbai (ap-south-1).
-Uses the AWS Bedrock Converse API, allowing instant switching between ANY foundation model:
+Uses the unified AWS Bedrock Converse API to seamlessly support:
 - Amazon Nova (Micro / Lite / Pro)
-- Meta Llama 3 / 3.1 / 3.2
-- Mistral AI (Mistral Large / Small)
-- Anthropic Claude (Haiku / Sonnet)
-- Amazon Titan Text
+- Meta Llama 3.1 / 3.2 / 3.3
+- Anthropic Claude (3.5 Haiku / Sonnet)
+- Mistral AI
+Also provides automated encrypted backup to Amazon S3.
 """
 
+import json
 import socket
 from typing import Dict, Any, List, Optional
 from kally.config import Config
@@ -54,44 +55,47 @@ class AWSBedrockService:
 
     def generate(self, prompt: str, system_prompt: str = "", history: List[Dict[str, str]] = None) -> Optional[str]:
         """
-        Invokes any Bedrock model using the unified AWS Converse API.
-        Works seamlessly with Amazon Nova, Meta Llama, Mistral, Claude, and Titan.
+        Invokes any foundation model via the AWS Bedrock Converse API.
+        Works across Amazon Nova, Meta Llama, Claude, and Mistral automatically.
         """
         if not self.bedrock_client:
             return None
 
-        # Build standardized Converse messages
-        messages = []
-        if history:
-            for h in history:
-                messages.append({
-                    "role": "user" if h["role"] == "user" else "assistant",
-                    "content": [{"text": h["content"]}]
-                })
-        messages.append({"role": "user", "content": [{"text": prompt}]})
-
-        system_config = []
-        if system_prompt:
-            system_config.append({"text": system_prompt})
-
         try:
-            # Use unified Bedrock Converse API
-            response = self.bedrock_client.converse(
-                modelId=self.model_id,
-                messages=messages,
-                system=system_config if system_config else None,
-                inferenceConfig={
+            # Build messages format for Converse API
+            formatted_messages = []
+            if history:
+                for h in history:
+                    role = "user" if h["role"] == "user" else "assistant"
+                    formatted_messages.append({
+                        "role": role,
+                        "content": [{"text": h["content"]}]
+                    })
+            formatted_messages.append({
+                "role": "user",
+                "content": [{"text": prompt}]
+            })
+
+            kwargs = {
+                "modelId": self.model_id,
+                "messages": formatted_messages,
+                "inferenceConfig": {
                     "maxTokens": 512,
                     "temperature": 0.5
                 }
-            )
-            output_msg = response.get("output", {}).get("message", {})
-            content_list = output_msg.get("content", [])
-            if content_list and "text" in content_list[0]:
-                return content_list[0]["text"].strip()
+            }
+
+            if system_prompt:
+                kwargs["system"] = [{"text": system_prompt}]
+
+            # Universal Bedrock Converse Call
+            response = self.bedrock_client.converse(**kwargs)
+            output_content = response.get("output", {}).get("message", {}).get("content", [])
+            if output_content and "text" in output_content[0]:
+                return output_content[0]["text"].strip()
 
         except Exception as e:
-            print(f"[AWS Bedrock Converse Error: {self.model_id}] {e}")
+            print(f"[AWS Bedrock Converse API Error] {e}")
             return None
 
     def backup_to_s3(self, local_file_path: str, s3_key: str = None) -> bool:
