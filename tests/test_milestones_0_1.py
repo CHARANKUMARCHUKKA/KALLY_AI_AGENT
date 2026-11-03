@@ -9,6 +9,13 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
+# Ensure UTF-8 output on Windows terminal
+if sys.stdout.encoding.lower() != 'utf-8':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
 from security.policy import SecurityPolicy, RiskLevel
 from security.approvals import ApprovalGate
 from security.audit import AuditLogger
@@ -80,10 +87,20 @@ def test_milestone_1_router_and_orchestrator():
     assert "CPU" in res["response"] and "RAM" in res["response"]
     print(" -> Fast deterministic intent executed instantly.")
 
-    # 4. Telugu query handling
+    # 4. Telugu & Tanglish offline dialogue
     te_res = orch.process("సిస్టమ్ ఎలా ఉంది?")
     assert te_res["language"] == "te"
-    print(" -> Telugu orchestration pipeline active.")
+    assert "RTX 3050" in te_res["response"] or "డ్రైవ్ D" in te_res["response"]
+    print(" -> Telugu offline dialogue active.")
+
+    tanglish_res = orch.process("bavunnara Kally?")
+    assert tanglish_res["language"] == "tanglish"
+    print(" -> Tanglish offline dialogue active.")
+
+    # 5. Local memory remember test
+    mem_res = orch.process("remember that my project is Kally OS")
+    assert "Drive D" in mem_res["response"]
+    print(" -> Local memory remember directive active.")
 
     print("\n[+] Milestone 0 and Milestone 1 test suite PASSED successfully!")
 

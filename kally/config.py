@@ -42,11 +42,11 @@ class Config:
     PRIMARY_DRIVE = "D:\\"
     SECONDARY_DRIVE = "C:\\"
 
-    # Brain / LLM Modes: "hybrid", "cloud", "local"
-    AI_MODE = os.getenv("KALLY_AI_MODE", "hybrid")
+    # Brain / LLM Modes: "local" (100% offline, zero cloud), "hybrid", "cloud"
+    AI_MODE = os.getenv("KALLY_AI_MODE", "local")
 
-    # Cloud Provider: "aws_bedrock", "gemini", or "openai"
-    CLOUD_PROVIDER = os.getenv("KALLY_CLOUD_PROVIDER", "aws_bedrock")
+    # Cloud Provider: "none", "aws_bedrock", "gemini", or "openai"
+    CLOUD_PROVIDER = os.getenv("KALLY_CLOUD_PROVIDER", "none")
 
     # AWS Cloud Services (Region: Mumbai ap-south-1)
     AWS_REGION = os.getenv("AWS_REGION", "ap-south-1")

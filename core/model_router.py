@@ -59,23 +59,27 @@ class ModelRouter:
     def select_engine(self, user_text: str) -> Dict[str, Any]:
         """
         Determines the optimal execution engine:
-        - "FAST_INTENT": 0ms latency Windows command
-        - "CLOUD": Gemini 2.5 Flash / OpenAI (Online, Telugu/Tanglish, Complex reasoning)
-        - "LOCAL": Ollama on RTX 3050 6GB (Offline, Privacy, Quick response)
-        - "OFFLINE_FALLBACK": When neither Cloud nor Ollama is reachable
+        - "LOCAL": Ollama on RTX 3050 (6GB)
+        - "LOCAL_OFFLINE": Native offline deterministic conversational engine
+        - "CLOUD": AWS Bedrock / Cloud (only when explicitly enabled)
         """
         lang = self.detect_language(user_text)
-        online = self.is_online()
 
-        # 1. Cloud routing condition: online and (cloud mode enabled OR Telugu/Tanglish query)
+        # 1. Strict Local Mode: If Cloud is disabled or AI_MODE is local, skip cloud entirely
+        if Config.AI_MODE == "local" or Config.CLOUD_PROVIDER in ("none", "", None):
+            if self.ollama.is_available():
+                return {"engine": "LOCAL", "language": lang, "reason": "Local Ollama on RTX 3050 (6GB VRAM)"}
+            return {"engine": "LOCAL_OFFLINE", "language": lang, "reason": "100% Offline Local Engine (D: drive)"}
+
+        # 2. Cloud routing condition (when enabled)
+        online = self.is_online()
         if online and self.cloud.is_available() and Config.AI_MODE in ("hybrid", "cloud"):
             if lang in (LanguageType.TELUGU, LanguageType.TANGLISH):
-                return {"engine": "CLOUD", "language": lang, "reason": "Bilingual/Tanglish cloud optimization"}
+                return {"engine": "CLOUD", "language": lang, "reason": "Bilingual cloud optimization"}
             return {"engine": "CLOUD", "language": lang, "reason": "Cloud primary"}
 
-        # 2. Local routing: Ollama is running on RTX 3050
+        # 3. Local fallback
         if self.ollama.is_available():
             return {"engine": "LOCAL", "language": lang, "reason": "Local RTX 3050 inference"}
 
-        # 3. Fallback
-        return {"engine": "OFFLINE_FALLBACK", "language": lang, "reason": "Offline deterministic fallback"}
+        return {"engine": "LOCAL_OFFLINE", "language": lang, "reason": "100% Offline Local Engine (D: drive)"}

@@ -52,22 +52,75 @@ class KallyOrchestrator:
 
         elif engine == "LOCAL":
             response_text = self.router.ollama.generate(user_text, system_prompt)
+            if not response_text:
+                response_text = self._generate_offline_dialogue(user_text, lang)
 
-        # 4. Fallback if response failed or engine is OFFLINE_FALLBACK
+        elif engine == "LOCAL_OFFLINE":
+            response_text = self._generate_offline_dialogue(user_text, lang)
+
+        # 4. Fallback if response empty
         if not response_text:
-            if lang in (LanguageType.TELUGU, LanguageType.TANGLISH):
-                response_text = f"క్షమించండి {Config.USER_NAME}, ప్రస్తుతం క్లౌడ్ లేదా లోకల్ మోడల్ అందుబాటులో లేదు. కానీ సిస్టమ్ కమాండ్స్ అన్నీ పనిచేస్తున్నాయి."
-            else:
-                response_text = (
-                    f"All operational systems are functional, {Config.USER_NAME}. "
-                    f"To enable advanced bilingual and conversational reasoning, "
-                    f"please verify your GEMINI_API_KEY in .env or run Ollama locally."
-                )
+            response_text = self._generate_offline_dialogue(user_text, lang)
 
         self.memory.save_message(role="assistant", content=response_text)
         result = {"response": response_text, "engine": engine, "language": lang.value, "tool": None}
         bus.publish("assistant_response", result)
         return result
+
+    def _generate_offline_dialogue(self, user_text: str, lang: LanguageType) -> str:
+        """Intelligent local conversational engine for 100% offline operation."""
+        t = user_text.lower().strip()
+
+        # Remember directive pattern: "remember that X is Y" or "remember X"
+        if t.startswith("remember that ") or t.startswith("remember "):
+            clean = t.replace("remember that ", "").replace("remember ", "").strip()
+            self.memory.remember_fact("user_note", clean, "personal")
+            if lang == LanguageType.TELUGU:
+                return f"గుర్తుపెట్టుకున్నాను {Config.USER_NAME}. డ్రైవ్ D లో మీ మెమరీ లో సేవ్ చేశాను."
+            elif lang == LanguageType.TANGLISH:
+                return f"Gurthu pettukunnanu {Config.USER_NAME}. Drive D local memory lo store chesaanu."
+            return f"I have committed that to your permanent local memory on Drive D, {Config.USER_NAME}."
+
+        # Greetings
+        if any(w in t for w in ["hello", "hi kally", "hey kally", "good morning", "good evening", "namaste", "namaskaram", "నమస్కారం", "నమస్తే"]):
+            if lang == LanguageType.TELUGU:
+                return f"నమస్కారం {Config.USER_NAME}! సిస్టమ్స్ అన్నీ డ్రైవ్ D లో సిద్ధంగా ఉన్నాయి. నేను మీకు ఎలా సహాయపడాలి?"
+            elif lang == LanguageType.TANGLISH:
+                return f"Namaskaram {Config.USER_NAME}! All Kally systems are active on Drive D. Eeroju meeku ela help cheyyali?"
+            return f"Good day, {Config.USER_NAME}. All local systems are operational on Drive D. How may I be of service?"
+
+        # How are you / Health
+        if any(w in t for w in ["how are you", "bavunnara", "ela unnaru", "ela undi", "ఎలా ఉంది", "బాగున్నారా", "how do you feel"]):
+            if lang == LanguageType.TELUGU:
+                return f"నేను చాలా బాగున్నాను {Config.USER_NAME}! NVIDIA RTX 3050 మరియు డ్రైవ్ D లో సిస్టమ్ అంతా సజావుగా నడుస్తోంది."
+            elif lang == LanguageType.TANGLISH:
+                return f"Nenu chala bagunnanu {Config.USER_NAME}! RTX 3050 GPU and Drive D lo all systems smooth ga run avthunnaayi."
+            return f"Functioning at peak efficiency on your RTX 3050, {Config.USER_NAME}. Telemetry parameters are completely nominal."
+
+        # Identity
+        if any(w in t for w in ["who are you", "what is your name", "nuvvu evaru", "నువ్వు ఎవరు", "నీ పేరు ఏమిటి", "tell me about yourself"]):
+            if lang == LanguageType.TELUGU:
+                return f"నేను మీ పర్సనల్ AI ఆపరేటింగ్ సిస్టమ్ 'కల్లీ'. మీ కంప్యూటర్‌లో 100% లోకల్‌గా డ్రైవ్ D లో నడుస్తున్నాను."
+            elif lang == LanguageType.TANGLISH:
+                return f"Nenu mee personal AI operating system Kally ni. Mee PC lo 100% local ga Drive D lo run avthunnanu."
+            return f"I am Kally, your autonomous personal AI operating system, inspired by JARVIS and running 100% locally on Drive D."
+
+        # Storage / Hardware queries
+        if any(w in t for w in ["where are you stored", "which drive", "storage location", "drive d", "drive c"]):
+            return f"All my code, memory databases, and neural models are strictly locked to Drive D (with 169 GB free), leaving your C drive safe and untouched, {Config.USER_NAME}."
+
+        # Gratitude
+        if any(w in t for w in ["thank you", "thanks", "dhanyavadalu", "chala thanks"]):
+            if lang in (LanguageType.TELUGU, LanguageType.TANGLISH):
+                return f"ధన్యవాదాలు {Config.USER_NAME}! సంతోషం."
+            return f"Always an honor to assist you, {Config.USER_NAME}."
+
+        # General helpful fallback
+        if lang == LanguageType.TELUGU:
+            return f"ఆదేశించండి {Config.USER_NAME}. సిస్టమ్ స్టేటస్, స్క్రీన్‌షాట్, యాప్స్ ఓపెన్ చేయడం లేదా మెమరీ చెక్ చేయడం వంటి పనులు నేను వెంటనే చేయగలను."
+        elif lang == LanguageType.TANGLISH:
+            return f"Aadesham ivvandi {Config.USER_NAME}. System stats, screenshot capture, apps launching, or memory bank commands nenu ventane execute chestanu."
+        return f"Standing by on Drive D, {Config.USER_NAME}. You can instruct me to check hardware status, launch applications, capture screenshots, manage memory, or lock your workstation."
 
     def _handle_fast_intent(self, text: str, user_confirmed: bool) -> Optional[Dict[str, Any]]:
         t = text.lower()

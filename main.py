@@ -11,6 +11,13 @@ import threading
 import time
 import httpx
 import uvicorn
+
+# Ensure UTF-8 output on Windows terminal
+if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 from kally.config import Config
 from kally.voice.sfx import SoundEffects
 from kally.voice.tts import TextToSpeech
@@ -119,7 +126,8 @@ def main():
         print(f"  Primary Disk D:  {telemetry['disk_free_gb']} GB Free (All Kally storage & models)")
         print(f"  System Disk C:   {telemetry['disk_c_free_gb']} GB Free{c_flag}")
         print(f"  AI Mode:         {Config.AI_MODE.upper()}")
-        print(f"  Cloud Service:   AWS Bedrock (Region: {Config.AWS_REGION})")
+        cloud_display = f"AWS Bedrock (Region: {Config.AWS_REGION})" if Config.CLOUD_PROVIDER != "none" else "Disabled (100% Local-Only on D: drive)"
+        print(f"  Cloud Service:   {cloud_display}")
         print(f"  Local GPU:       NVIDIA GeForce RTX 3050 (6GB VRAM)")
         return
 

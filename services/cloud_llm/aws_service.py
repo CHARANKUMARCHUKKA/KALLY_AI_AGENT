@@ -1,12 +1,8 @@
 """
 AWS Bedrock and Cloud Services for Kally.
 Region: AWS Mumbai (ap-south-1).
-Uses the unified AWS Bedrock Converse API to seamlessly support:
-- Amazon Nova (Micro / Lite / Pro)
-- Meta Llama 3.1 / 3.2 / 3.3
-- Anthropic Claude (3.5 Haiku / Sonnet)
-- Mistral AI
-Also provides automated encrypted backup to Amazon S3.
+Provides high-performance cloud inference via AWS Bedrock (Claude / Llama 3)
+and automated encrypted backup to Amazon S3.
 """
 
 import json
@@ -54,48 +50,55 @@ class AWSBedrockService:
             return False
 
     def generate(self, prompt: str, system_prompt: str = "", history: List[Dict[str, str]] = None) -> Optional[str]:
-        """
-        Invokes any foundation model via the AWS Bedrock Converse API.
-        Works across Amazon Nova, Meta Llama, Claude, and Mistral automatically.
-        """
+        """Invokes model on AWS Bedrock (Claude / Titan / Llama)."""
         if not self.bedrock_client:
             return None
 
         try:
-            # Build messages format for Converse API
-            formatted_messages = []
-            if history:
-                for h in history:
-                    role = "user" if h["role"] == "user" else "assistant"
-                    formatted_messages.append({
-                        "role": role,
-                        "content": [{"text": h["content"]}]
-                    })
-            formatted_messages.append({
-                "role": "user",
-                "content": [{"text": prompt}]
-            })
+            # Handle Claude on Bedrock
+            if "anthropic.claude" in self.model_id:
+                messages = []
+                if history:
+                    for h in history:
+                        messages.append({"role": h["role"], "content": h["content"]})
+                messages.append({"role": "user", "content": prompt})
 
-            kwargs = {
-                "modelId": self.model_id,
-                "messages": formatted_messages,
-                "inferenceConfig": {
-                    "maxTokens": 512,
+                body = json.dumps({
+                    "anthropic_version": "bedrock-2023-05-31",
+                    "max_tokens": 512,
+                    "system": system_prompt,
+                    "messages": messages,
                     "temperature": 0.5
-                }
-            }
+                })
 
-            if system_prompt:
-                kwargs["system"] = [{"text": system_prompt}]
+                response = self.bedrock_client.invoke_model(
+                    modelId=self.model_id,
+                    contentType="application/json",
+                    accept="application/json",
+                    body=body
+                )
+                response_body = json.loads(response.get("body").read())
+                return response_body["content"][0]["text"].strip()
 
-            # Universal Bedrock Converse Call
-            response = self.bedrock_client.converse(**kwargs)
-            output_content = response.get("output", {}).get("message", {}).get("content", [])
-            if output_content and "text" in output_content[0]:
-                return output_content[0]["text"].strip()
+            # Handle Meta Llama 3 on Bedrock
+            elif "meta.llama3" in self.model_id:
+                formatted_prompt = f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n{system_prompt}<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n{prompt}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+                body = json.dumps({
+                    "prompt": formatted_prompt,
+                    "max_gen_len": 512,
+                    "temperature": 0.5
+                })
+                response = self.bedrock_client.invoke_model(
+                    modelId=self.model_id,
+                    contentType="application/json",
+                    accept="application/json",
+                    body=body
+                )
+                response_body = json.loads(response.get("body").read())
+                return response_body["generation"].strip()
 
         except Exception as e:
-            print(f"[AWS Bedrock Converse API Error] {e}")
+            print(f"[AWS Bedrock Error] {e}")
             return None
 
     def backup_to_s3(self, local_file_path: str, s3_key: str = None) -> bool:
