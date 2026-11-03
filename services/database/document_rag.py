@@ -1,0 +1,200 @@
+"""
+Document Parser & RAG Engine for Kally.
+Handles PDF (PyMuPDF), Word (python-docx), and Excel (openpyxl) ingestion,
+chunking, indexing, and retrieval with source citations.
+All databases and indices strictly stored on Drive D:.
+"""
+
+import sqlite3
+import re
+from pathlib import Path
+from typing import List, Dict, Any, Optional
+from kally.config import Config, DATA_DIR
+
+
+class DocumentRAGEngine:
+    def __init__(self, db_path: Path = None):
+        self.db_path = str(db_path or (DATA_DIR / "kally_memory.db"))
+        self._init_db()
+
+    def _init_db(self):
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS documents (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    file_name TEXT,
+                    file_path TEXT UNIQUE,
+                    file_type TEXT,
+                    total_pages INTEGER DEFAULT 1,
+                    indexed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS document_chunks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    doc_id INTEGER,
+                    chunk_index INTEGER,
+                    location TEXT,
+                    content TEXT,
+                    FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
+                )
+            """)
+            conn.commit()
+
+    # --- Document Parsers ---
+    @staticmethod
+    def parse_pdf(file_path: Path) -> List[Dict[str, Any]]:
+        """Extracts text page by page from PDF using PyMuPDF."""
+        import fitz
+        doc = fitz.open(str(file_path))
+        pages_content = []
+        for page_num in range(len(doc)):
+            page = doc.load_page(page_num)
+            text = page.get_text("text").strip()
+            if text:
+                pages_content.append({"location": f"Page {page_num + 1}", "content": text})
+        doc.close()
+        return pages_content
+
+    @staticmethod
+    def parse_docx(file_path: Path) -> List[Dict[str, Any]]:
+        """Extracts paragraphs and tables from DOCX using python-docx."""
+        import docx
+        doc = docx.Document(str(file_path))
+        sections = []
+        current_text = []
+
+        for p in doc.paragraphs:
+            txt = p.text.strip()
+            if txt:
+                current_text.append(txt)
+                if len(current_text) >= 12:
+                    sections.append({"location": f"Section {len(sections) + 1}", "content": "\n".join(current_text)})
+                    current_text = []
+
+        if current_text:
+            sections.append({"location": f"Section {len(sections) + 1}", "content": "\n".join(current_text)})
+
+        # Parse tables
+        for t_idx, table in enumerate(doc.tables):
+            table_rows = []
+            for row in table.rows:
+                row_cells = [cell.text.strip() for cell in row.cells]
+                table_rows.append(" | ".join(row_cells))
+            if table_rows:
+                sections.append({"location": f"Table {t_idx + 1}", "content": "\n".join(table_rows)})
+
+        return sections
+
+    @staticmethod
+    def parse_xlsx(file_path: Path) -> List[Dict[str, Any]]:
+        """Extracts rows and sheets from XLSX using openpyxl."""
+        import openpyxl
+        wb = openpyxl.load_workbook(str(file_path), data_only=True)
+        sheet_data = []
+
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            rows_text = []
+            for row in ws.iter_rows(values_only=True):
+                non_empty = [str(val).strip() for val in row if val is not None and str(val).strip()]
+                if non_empty:
+                    rows_text.append(" | ".join(non_empty))
+
+            if rows_text:
+                sheet_data.append({
+                    "location": f"Sheet '{sheet_name}'",
+                    "content": "\n".join(rows_text[:150])  # Cap preview
+                })
+        wb.close()
+        return sheet_data
+
+    # --- Ingestion & Chunking ---
+    def index_document(self, file_path_str: str) -> Dict[str, Any]:
+        """Parses, chunks, and indexes a file into SQLite on Drive D:."""
+        path = Path(file_path_str).resolve()
+        if not path.exists():
+            return {"status": "error", "message": f"File does not exist: {path}"}
+
+        ext = path.suffix.lower()
+        if ext == ".pdf":
+            parsed_sections = self.parse_pdf(path)
+        elif ext in (".docx", ".doc"):
+            parsed_sections = self.parse_docx(path)
+        elif ext in (".xlsx", ".xls"):
+            parsed_sections = self.parse_xlsx(path)
+        elif ext in (".txt", ".md", ".csv"):
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            parsed_sections = [{"location": "Document Body", "content": text}]
+        else:
+            return {"status": "error", "message": f"Unsupported format: {ext}"}
+
+        if not parsed_sections:
+            return {"status": "error", "message": "Document contains no readable text."}
+
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.cursor()
+            # Insert or replace document record
+            cursor.execute("""
+                INSERT INTO documents (file_name, file_path, file_type, total_pages)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(file_path) DO UPDATE SET
+                    indexed_at = CURRENT_TIMESTAMP
+            """, (path.name, str(path), ext, len(parsed_sections)))
+            doc_id = cursor.lastrowid or 1
+
+            # Delete old chunks if re-indexing
+            cursor.execute("DELETE FROM document_chunks WHERE doc_id = ?", (doc_id,))
+
+            chunk_count = 0
+            for sec_idx, sec in enumerate(parsed_sections):
+                cursor.execute("""
+                    INSERT INTO document_chunks (doc_id, chunk_index, location, content)
+                    VALUES (?, ?, ?, ?)
+                """, (doc_id, sec_idx, sec["location"], sec["content"]))
+                chunk_count += 1
+            conn.commit()
+
+        return {
+            "status": "success",
+            "file_name": path.name,
+            "chunks_indexed": chunk_count,
+            "format": ext
+        }
+
+    # --- Retrieval & RAG ---
+    def query(self, question: str, limit: int = 3) -> List[Dict[str, Any]]:
+        """Retrieves most relevant document chunks with source citations."""
+        keywords = [w.lower() for w in re.findall(r"\w+", question) if len(w) > 3]
+        if not keywords:
+            keywords = [w.lower() for w in re.findall(r"\w+", question)]
+
+        results = []
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT c.id, c.location, c.content, d.file_name, d.file_path
+                FROM document_chunks c
+                JOIN documents d ON c.doc_id = d.id
+            """)
+            all_chunks = cursor.fetchall()
+
+            scored = []
+            for row in all_chunks:
+                content_lower = row["content"].lower()
+                score = sum(content_lower.count(k) for k in keywords)
+                if score > 0:
+                    scored.append((score, row))
+
+            scored.sort(key=lambda x: x[0], reverse=True)
+            for score, row in scored[:limit]:
+                results.append({
+                    "file_name": row["file_name"],
+                    "location": row["location"],
+                    "excerpt": row["content"][:400] + "...",
+                    "relevance_score": score
+                })
+
+        return results

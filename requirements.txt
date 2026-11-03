@@ -21,3 +21,8 @@ websockets>=12.0
 # System Telemetry & Automation (Milestone 3)
 psutil>=5.9.0
 nvidia-ml-py>=12.535.0
+
+# Document Intelligence & RAG (Milestone 4)
+pymupdf>=2.1.0
+python-docx>=1.1.0
+openpyxl>=3.1.0

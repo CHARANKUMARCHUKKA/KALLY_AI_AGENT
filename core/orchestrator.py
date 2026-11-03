@@ -8,6 +8,8 @@ from kally.config import Config
 from kally.core.memory import MemoryManager
 from kally.tools.registry import ToolRegistry
 from agents.pc_agent.agent import PCAgent
+from agents.document_agent.agent import DocumentAgent
+from agents.memory_agent.agent import MemoryAgent
 from .model_router import ModelRouter, LanguageType
 from .task_planner import TaskPlanner
 from .event_bus import bus
@@ -19,6 +21,8 @@ class KallyOrchestrator:
         self.memory = memory or MemoryManager()
         self.tools = ToolRegistry(self.memory)
         self.pc_agent = PCAgent()
+        self.doc_agent = DocumentAgent()
+        self.memory_agent = MemoryAgent(self.memory)
         self.router = ModelRouter()
         self.planner = TaskPlanner()
 
@@ -198,13 +202,40 @@ class KallyOrchestrator:
             curr_time = WebTools.get_current_time()
             return {"response": f"It is currently {curr_time}, {Config.USER_NAME}.", "tool": "get_current_time"}
 
-        # 10. Memory listing
+        # 10. Memory listing & management
         if any(w in t for w in ["what do you remember", "list facts", "show memory"]):
             facts = self.memory.list_all_facts()
             if not facts:
                 return {"response": f"Memory bank is currently clear, {Config.USER_NAME}.", "tool": "list_facts"}
             msg = f"Here is what I have committed to memory, {Config.USER_NAME}:\n" + "\n".join(facts)
             return {"response": msg, "tool": "list_facts"}
+
+        if t.startswith("forget ") or t.startswith("delete memory "):
+            k = t.replace("forget ", "").replace("delete memory ", "").strip()
+            del_res = self.memory_agent.execute_directive("FORGET_FACT", {"key": k})
+            return {"response": f"Memory '{k}' has been purged from Drive D storage, {Config.USER_NAME}.", "tool": "forget_fact"}
+
+        if any(w in t for w in ["export memory", "backup memory"]):
+            exp_res = self.memory_agent.execute_directive("EXPORT_MEMORY")
+            return {"response": f"Memory bank successfully exported to Drive D: {exp_res.get('file_path')}, {Config.USER_NAME}.", "tool": "export_memory"}
+
+        # 11. Document Ingestion & RAG
+        if t.startswith("index doc ") or t.startswith("index document "):
+            doc_path = t.replace("index doc ", "").replace("index document ", "").strip()
+            idx_res = self.doc_agent.execute_directive("INDEX_DOCUMENT", {"file_path": doc_path})
+            if idx_res.get("status") == "success":
+                return {"response": f"Document '{idx_res.get('file_name')}' indexed successfully on Drive D ({idx_res.get('chunks_indexed')} sections parsed), {Config.USER_NAME}.", "tool": "index_document"}
+            return {"response": f"Unable to index document: {idx_res.get('message')}, {Config.USER_NAME}.", "tool": "index_document"}
+
+        if t.startswith("ask doc ") or t.startswith("search docs "):
+            q = t.replace("ask doc ", "").replace("search docs ", "").strip()
+            rag_res = self.doc_agent.execute_directive("QUERY_DOCS", {"question": q})
+            sources = rag_res.get("sources", [])
+            if not sources:
+                return {"response": f"No indexed documents matched '{q}', {Config.USER_NAME}.", "tool": "query_docs"}
+            lines = [f"- [{s['file_name']} - {s['location']}]: {s['excerpt']}" for s in sources]
+            msg = f"Document intelligence sources for '{q}', {Config.USER_NAME}:\n" + "\n".join(lines)
+            return {"response": msg, "tool": "query_docs", "sources": sources}
 
         return None
 
