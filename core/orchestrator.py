@@ -10,6 +10,11 @@ from kally.tools.registry import ToolRegistry
 from agents.pc_agent.agent import PCAgent
 from agents.document_agent.agent import DocumentAgent
 from agents.memory_agent.agent import MemoryAgent
+from agents.research_agent.agent import ResearchAgent
+from agents.coding_agent.agent import CodingAgent
+from agents.productivity_agent.agent import ProductivityAgent
+from agents.system_agent.agent import SystemAgent
+from agents.supervisor import SupervisorAgent
 from .model_router import ModelRouter, LanguageType
 from .task_planner import TaskPlanner
 from .event_bus import bus
@@ -23,6 +28,20 @@ class KallyOrchestrator:
         self.pc_agent = PCAgent()
         self.doc_agent = DocumentAgent()
         self.memory_agent = MemoryAgent(self.memory)
+        self.research_agent = ResearchAgent()
+        self.coding_agent = CodingAgent()
+        self.productivity_agent = ProductivityAgent()
+        self.system_agent = SystemAgent()
+        self.supervisor = SupervisorAgent(
+            memory=self.memory,
+            pc_agent=self.pc_agent,
+            doc_agent=self.doc_agent,
+            memory_agent=self.memory_agent,
+            research_agent=self.research_agent,
+            coding_agent=self.coding_agent,
+            productivity_agent=self.productivity_agent,
+            system_agent=self.system_agent
+        )
         self.router = ModelRouter()
         self.planner = TaskPlanner()
 
@@ -42,6 +61,19 @@ class KallyOrchestrator:
             self.memory.save_message(role="assistant", content=fast_result["response"])
             bus.publish("assistant_response", fast_result)
             return fast_result
+
+        # 2. Check Multi-Agent Supervisor (compound directives & specialist tasks)
+        supervisor_result = self.supervisor.orchestrate(user_text, user_confirmed_action)
+        if supervisor_result["handled"]:
+            final_res = {
+                "response": supervisor_result["response"],
+                "engine": "SUPERVISOR",
+                "agents": supervisor_result["agents"],
+                "tool": "multi_agent_supervisor"
+            }
+            self.memory.save_message(role="assistant", content=final_res["response"])
+            bus.publish("assistant_response", final_res)
+            return final_res
 
         # 2. Query Model Router for best execution engine
         route_decision = self.router.select_engine(user_text)

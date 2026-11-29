@@ -254,3 +254,13 @@ class WindowsSystemController:
             return "Workstation locked securely."
         except Exception as e:
             return f"Error locking workstation: {e}"
+
+    @staticmethod
+    def get_system_telemetry() -> Dict[str, Any]:
+        """Alias for get_hardware_telemetry."""
+        return WindowsSystemController.get_hardware_telemetry()
+
+
+system_controller = WindowsSystemController()
+
+

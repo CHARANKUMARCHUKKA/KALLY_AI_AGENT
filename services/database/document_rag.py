@@ -142,7 +142,8 @@ class DocumentRAGEngine:
                 ON CONFLICT(file_path) DO UPDATE SET
                     indexed_at = CURRENT_TIMESTAMP
             """, (path.name, str(path), ext, len(parsed_sections)))
-            doc_id = cursor.lastrowid or 1
+            cursor.execute("SELECT id FROM documents WHERE file_path = ?", (str(path),))
+            doc_id = cursor.fetchone()[0]
 
             # Delete old chunks if re-indexing
             cursor.execute("DELETE FROM document_chunks WHERE doc_id = ?", (doc_id,))
@@ -166,9 +167,11 @@ class DocumentRAGEngine:
     # --- Retrieval & RAG ---
     def query(self, question: str, limit: int = 3) -> List[Dict[str, Any]]:
         """Retrieves most relevant document chunks with source citations."""
-        keywords = [w.lower() for w in re.findall(r"\w+", question) if len(w) > 3]
+        stopwords = {"what", "does", "the", "and", "is", "for", "with", "this", "that", "from"}
+        words = [w.lower() for w in re.findall(r"\w+", question)]
+        keywords = [w for w in words if len(w) >= 2 and w not in stopwords]
         if not keywords:
-            keywords = [w.lower() for w in re.findall(r"\w+", question)]
+            keywords = words
 
         results = []
         with sqlite3.connect(self.db_path) as conn:

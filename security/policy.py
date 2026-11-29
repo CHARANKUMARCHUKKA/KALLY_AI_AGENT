@@ -43,6 +43,8 @@ class SecurityPolicy:
         "SHUTDOWN_PC",
         "LOCK_WORKSTATION",
         "EXECUTE_POWERSHELL",
+        "EXECUTE_SCRIPT",
+        "EXECUTE_SANDBOX_SCRIPT",
         "KILL_PROCESS",
         "SEND_EMAIL",
         "PURGE_MEMORY"

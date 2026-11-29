@@ -14,9 +14,12 @@ __pycache__/
 # Data & Audio Cache
 data/audio_cache/
 data/screenshots/
+data/sandbox/
+data/documents/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/*.json
 
 # IDE & OS
 .vscode/
