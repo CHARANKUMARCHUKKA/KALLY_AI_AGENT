@@ -24,6 +24,8 @@ from agents.research_agent.agent import ResearchAgent
 from agents.coding_agent.agent import CodingAgent
 from agents.productivity_agent.agent import ProductivityAgent
 from agents.system_agent.agent import SystemAgent
+from services.scheduler.scheduler import scheduler
+from services.notifications.notifier import notifier
 
 
 class SupervisorAgent:
@@ -125,6 +127,55 @@ class SupervisorAgent:
                 msg = f"Task #{raw_id} marked as completed, {Config.USER_NAME}."
                 bus.publish("agent_completed", {"agent": "ProductivityAgent", "subtask": query})
                 return {"agent": "ProductivityAgent", "response": msg, "data": res}
+
+        # 2b. Scheduler & Reminders
+        if lower.startswith("remind me in ") and " to " in lower:
+            # e.g. "remind me in 5 minutes to stretch"
+            parts = lower.replace("remind me in ", "").split(" to ", 1)
+            time_part = parts[0].strip()
+            msg_part = parts[1].strip()
+            # extract minutes number
+            mins_str = "".join(c for c in time_part.split()[0] if c.isdigit() or c == '.')
+            mins = float(mins_str) if mins_str else 5.0
+            job_id = scheduler.schedule_in_minutes(msg_part, minutes=mins)
+            resp = f"Reminder scheduled (Job #{job_id}): I shall remind you to '{msg_part}' in {mins} minute(s), {Config.USER_NAME}."
+            bus.publish("agent_completed", {"agent": "Scheduler", "subtask": query})
+            return {"agent": "Scheduler", "response": resp, "job_id": job_id}
+
+        if any(w in lower for w in ["list schedule", "scheduled jobs", "show schedule", "my reminders", "list reminders"]):
+            jobs = scheduler.list_jobs(only_active=True)
+            if not jobs:
+                resp = f"No active scheduled jobs in your queue on Drive D, {Config.USER_NAME}."
+            else:
+                lines = [f"- [Job #{j['id']} | {j['job_type']}] {j['name']} (Next run: {j['next_run'][:19]})" for j in jobs]
+                resp = f"Active scheduled automation jobs, {Config.USER_NAME}:\n" + "\n".join(lines)
+            bus.publish("agent_completed", {"agent": "Scheduler", "subtask": query})
+            return {"agent": "Scheduler", "response": resp, "jobs": jobs}
+
+        if lower.startswith("cancel schedule ") or lower.startswith("cancel reminder ") or lower.startswith("cancel job "):
+            raw_id = "".join(filter(str.isdigit, lower))
+            if raw_id:
+                ok = scheduler.cancel_job(int(raw_id))
+                resp = f"Scheduled job #{raw_id} has been cancelled, {Config.USER_NAME}." if ok else f"Job #{raw_id} was not found, {Config.USER_NAME}."
+                bus.publish("agent_completed", {"agent": "Scheduler", "subtask": query})
+                return {"agent": "Scheduler", "response": resp, "cancelled": ok}
+
+        if any(w in lower for w in ["unread notifications", "show notifications", "my notifications"]):
+            unreads = notifier.get_unread()
+            if not unreads:
+                resp = f"You have no unread notifications, {Config.USER_NAME}."
+            else:
+                lines = [f"- [{n['category'].upper()}] {n['title']}: {n['message'][:80]}" for n in unreads]
+                resp = f"Recent notifications, {Config.USER_NAME}:\n" + "\n".join(lines)
+            bus.publish("agent_completed", {"agent": "Notifier", "subtask": query})
+            return {"agent": "Notifier", "response": resp, "notifications": unreads}
+
+        if any(w in lower for w in ["clear notifications", "mark notifications read", "mark all read"]):
+            cnt = notifier.mark_all_read()
+            resp = f"Cleared {cnt} notifications, {Config.USER_NAME}."
+            bus.publish("agent_completed", {"agent": "Notifier", "subtask": query})
+            return {"agent": "Notifier", "response": resp, "cleared_count": cnt}
+
 
         # 3. System Agent: Health & Diagnostics
         if any(w in lower for w in ["diagnostics", "detailed diagnostics", "hardware report", "system diagnostic"]):

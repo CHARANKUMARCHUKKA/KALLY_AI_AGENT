@@ -79,5 +79,7 @@ class Config:
     # Memory & Database
     DB_PATH = DATA_DIR / "kally_memory.db"
     TASKS_DB_PATH = DATA_DIR / "tasks.db"
+    SCHEDULES_DB_PATH = DATA_DIR / "schedules.db"
     SANDBOX_DIR = DATA_DIR / "sandbox"
+
 

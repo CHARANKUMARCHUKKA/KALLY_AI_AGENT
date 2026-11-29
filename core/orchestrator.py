@@ -15,6 +15,8 @@ from agents.coding_agent.agent import CodingAgent
 from agents.productivity_agent.agent import ProductivityAgent
 from agents.system_agent.agent import SystemAgent
 from agents.supervisor import SupervisorAgent
+from services.scheduler.scheduler import scheduler
+from services.scheduler.proactive_jobs import proactive_manager
 from .model_router import ModelRouter, LanguageType
 from .task_planner import TaskPlanner
 from .event_bus import bus
@@ -44,6 +46,14 @@ class KallyOrchestrator:
         )
         self.router = ModelRouter()
         self.planner = TaskPlanner()
+        self.scheduler = scheduler
+        self.proactive_manager = proactive_manager
+        self.proactive_manager.setup_default_proactive_jobs()
+        self.scheduler.start()
+
+    def shutdown(self):
+        """Cleanly stops background services and scheduler threads."""
+        self.scheduler.stop()
 
     def process(self, user_text: str, user_confirmed_action: bool = False) -> Dict[str, Any]:
         """Processes user directive with security gating and model routing."""
