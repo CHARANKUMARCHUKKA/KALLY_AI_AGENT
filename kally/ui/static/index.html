@@ -74,8 +74,16 @@
             <span class="val" id="ramDetail">-- / -- GB</span>
           </div>
           <div class="telemetry-item">
-            <span class="lbl">SYSTEM DISK</span>
+            <span class="lbl">GPU (RTX 3050)</span>
+            <span class="val" id="gpuDetail">-- °C | -- MB VRAM</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="lbl">DRIVE D (PRIMARY)</span>
             <span class="val" id="diskDetail">-- GB FREE</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="lbl">DRIVE C (SYSTEM)</span>
+            <span class="val" id="diskCDetail">-- GB FREE</span>
           </div>
           <div class="telemetry-item">
             <span class="lbl">POWER / BATTERY</span>
@@ -86,13 +94,15 @@
         <!-- Quick Actions Panel -->
         <div class="panel-sub-header">DIRECT DIRECTIVES</div>
         <div class="action-chips">
-          <button class="chip" onclick="sendQuickCommand('system status')">SYS DIAGNOSTIC</button>
-          <button class="chip" onclick="sendQuickCommand('open chrome')">LAUNCH BROWSER</button>
-          <button class="chip" onclick="sendQuickCommand('open code')">VS CODE</button>
-          <button class="chip" onclick="sendQuickCommand('take screenshot')">CAPTURE SCREEN</button>
+          <button class="chip" onclick="sendQuickCommand('daily briefing')">DAILY BRIEFING</button>
+          <button class="chip" onclick="sendQuickCommand('diagnostics')">SYS DIAGNOSTIC</button>
+          <button class="chip" onclick="sendQuickCommand('check health')">HEALTH CHECK</button>
+          <button class="chip" onclick="sendQuickCommand('list tasks')">MY TASKS</button>
+          <button class="chip" onclick="sendQuickCommand('take screenshot')">SCREENSHOT</button>
           <button class="chip" onclick="sendQuickCommand('show memory')">MEMORY BANK</button>
           <button class="chip danger" onclick="sendQuickCommand('lock pc')">LOCK STATION</button>
         </div>
+
       </aside>
 
       <!-- Center: Arc Reactor & Core Visualizer -->

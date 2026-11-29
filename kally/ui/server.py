@@ -13,6 +13,7 @@ from core.orchestrator import KallyOrchestrator
 from ..voice.tts import TextToSpeech
 from ..voice.sfx import SoundEffects
 from ..tools.system_tools import SystemTools
+from core.event_bus import bus
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app = FastAPI(title="Kally Desktop HUD")
@@ -23,6 +24,29 @@ tts = TextToSpeech()
 
 # Active WebSocket clients
 connected_clients: Set[WebSocket] = set()
+server_loop: asyncio.AbstractEventLoop = None
+
+
+@app.on_event("startup")
+async def on_startup():
+    global server_loop
+    server_loop = asyncio.get_running_loop()
+
+
+def forward_bus_event(event_name: str, payload: dict):
+    if connected_clients and server_loop and server_loop.is_running():
+        try:
+            asyncio.run_coroutine_threadsafe(
+                broadcast_all({"type": "bus_event", "event": event_name, "data": payload}),
+                server_loop
+            )
+        except Exception:
+            pass
+
+
+bus.subscribe("notification_delivered", lambda d: forward_bus_event("notification_delivered", d))
+bus.subscribe("system_threshold_alert", lambda d: forward_bus_event("system_threshold_alert", d))
+bus.subscribe("proactive_briefing_delivered", lambda d: forward_bus_event("proactive_briefing_delivered", d))
 
 
 @app.get("/")

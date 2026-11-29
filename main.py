@@ -36,22 +36,27 @@ BANNER = r"""
 """
 
 
+def is_port_bindable(port: int, host: str = "127.0.0.1") -> bool:
+    """Checks whether a port can be cleanly bound on the host."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
 def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
     """Checks whether a port is currently occupied."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.settimeout(0.5)
-        return s.connect_ex((host, port)) == 0
+    return not is_port_bindable(port, host)
 
 
-def find_available_port(start_port: int, host: str = "127.0.0.1", max_attempts: int = 15) -> int:
-    """Finds the next free port on the host."""
+def find_available_port(start_port: int, host: str = "127.0.0.1", max_attempts: int = 25) -> int:
+    """Finds the next free, bindable port on the host."""
     for p in range(start_port, start_port + max_attempts):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind((host, p))
-                return p
-            except OSError:
-                continue
+        if is_port_bindable(p, host):
+            return p
     return start_port
 
 

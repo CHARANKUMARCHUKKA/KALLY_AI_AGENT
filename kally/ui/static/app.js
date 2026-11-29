@@ -64,7 +64,9 @@ const cpuBar = document.getElementById('cpuBar');
 const ramVal = document.getElementById('ramVal');
 const ramBar = document.getElementById('ramBar');
 const ramDetail = document.getElementById('ramDetail');
+const gpuDetail = document.getElementById('gpuDetail');
 const diskDetail = document.getElementById('diskDetail');
+const diskCDetail = document.getElementById('diskCDetail');
 const batteryDetail = document.getElementById('batteryDetail');
 
 // Clock
@@ -133,6 +135,19 @@ function handleServerMessage(msg) {
 
     case 'telemetry':
       updateTelemetryUI(msg.data);
+      break;
+
+    case 'bus_event':
+      if (msg.event === 'notification_delivered') {
+        const notif = msg.data || {};
+        logMessage('ALERT', `[${(notif.category || 'NOTICE').toUpperCase()}] ${notif.title}: ${notif.message}`, 'system');
+        synth.playChime(880, 'sawtooth', 0.2);
+      } else if (msg.event === 'system_threshold_alert') {
+        const st = (msg.data && msg.data.status) ? msg.data.status.toUpperCase() : 'ALERT';
+        logMessage('WARNING', `System threshold anomaly: ${st}`, 'system');
+      } else if (msg.event === 'proactive_briefing_delivered') {
+        logMessage('BRIEFING', 'Executive briefing published to desktop stream.', 'system');
+      }
       break;
   }
 }
@@ -208,6 +223,21 @@ function updateTelemetryUI(data) {
 
   ramDetail.textContent = `${data.ram_used_gb} / ${data.ram_total_gb} GB`;
   diskDetail.textContent = `${data.disk_free_gb} GB FREE`;
+  if (diskCDetail) {
+    const cNote = data.c_drive_warning ? ' (WARN: LOW)' : '';
+    diskCDetail.textContent = `${data.disk_c_free_gb} GB FREE${cNote}`;
+    if (data.c_drive_warning) {
+      diskCDetail.style.color = 'var(--neon-gold)';
+    }
+  }
+
+  if (gpuDetail) {
+    if (data.gpu) {
+      gpuDetail.textContent = `${data.gpu.temperature_c}°C | ${data.gpu.vram_used_mb} MB VRAM`;
+    } else {
+      gpuDetail.textContent = 'ONLINE (NOMINAL)';
+    }
+  }
 
   if (data.battery) {
     batteryDetail.textContent = `${data.battery.percent}% (${data.battery.power_plugged ? 'CHARGING' : 'BATTERY'})`;

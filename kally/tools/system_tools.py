@@ -38,6 +38,15 @@ class SystemTools:
                     "secsleft": int(b.secsleft) if b.secsleft is not None else None
                 }
 
+        # Query dedicated GPU (RTX 3050)
+        gpu_info = None
+        try:
+            from integrations.windows.system_controller import system_controller
+            hw = system_controller.get_hardware_telemetry()
+            gpu_info = hw.get("gpu")
+        except Exception:
+            pass
+
         return {
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "cpu_percent": cpu_pct,
@@ -47,8 +56,10 @@ class SystemTools:
             "disk_free_gb": d_free,              # D: drive capacity
             "disk_c_free_gb": c_free,            # C: drive capacity
             "c_drive_warning": c_free < 25.0,    # Alert if C: has < 25 GB left
-            "battery": battery_info
+            "battery": battery_info,
+            "gpu": gpu_info
         }
+
 
     @staticmethod
     def open_application(app_name: str) -> str:
