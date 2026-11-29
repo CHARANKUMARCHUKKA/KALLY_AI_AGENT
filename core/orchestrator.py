@@ -15,6 +15,7 @@ from agents.coding_agent.agent import CodingAgent
 from agents.productivity_agent.agent import ProductivityAgent
 from agents.system_agent.agent import SystemAgent
 from agents.supervisor import SupervisorAgent
+from core.autonomous_engine import AutonomousGoalEngine, autonomous_daemon
 from services.scheduler.scheduler import scheduler
 from services.scheduler.proactive_jobs import proactive_manager
 from .model_router import ModelRouter, LanguageType
@@ -50,10 +51,12 @@ class KallyOrchestrator:
         self.proactive_manager = proactive_manager
         self.proactive_manager.setup_default_proactive_jobs()
         self.scheduler.start()
+        self.autonomous_engine = AutonomousGoalEngine(supervisor=self.supervisor)
 
     def shutdown(self):
-        """Cleanly stops background services and scheduler threads."""
+        """Cleanly stops background services, scheduler, and autonomous daemons."""
         self.scheduler.stop()
+        autonomous_daemon.stop()
 
     def process(self, user_text: str, user_confirmed_action: bool = False) -> Dict[str, Any]:
         """Processes user directive with security gating and model routing."""
@@ -64,6 +67,39 @@ class KallyOrchestrator:
         # Save to memory & publish event
         self.memory.save_message(role="user", content=user_text)
         bus.publish("user_message", {"text": user_text})
+
+        # 0. Check Autonomous Mission Goal
+        lower_text = user_text.lower().strip()
+        if (
+            lower_text.startswith("autonomous goal:") or
+            lower_text.startswith("autonomous:") or
+            lower_text.startswith("goal:") or
+            lower_text.startswith("auto:")
+        ):
+            goal = user_text.split(":", 1)[1].strip()
+            mission_res = self.autonomous_engine.execute_goal(goal, user_confirmed=user_confirmed_action)
+            res = {
+                "response": mission_res["summary"],
+                "engine": "AUTONOMOUS_GOAL_ENGINE",
+                "mission_id": mission_res["mission_id"],
+                "total_steps": mission_res["total_steps"],
+                "tool": "autonomous_goal"
+            }
+            self.memory.save_message(role="assistant", content=res["response"])
+            bus.publish("assistant_response", res)
+            return res
+
+        if any(w in lower_text for w in ["list missions", "mission history", "recent missions", "autonomous missions"]):
+            missions = self.autonomous_engine.list_missions()
+            if not missions:
+                msg = f"No autonomous missions recorded yet on Drive D, {Config.USER_NAME}."
+            else:
+                lines = [f"- [Mission #{m['id']} | {m['status']}] {m['goal']} ({m['total_steps']} steps)" for m in missions]
+                msg = f"Autonomous mission history on Drive D, {Config.USER_NAME}:\n" + "\n".join(lines)
+            res = {"response": msg, "tool": "list_missions", "engine": "AUTONOMOUS_GOAL_ENGINE"}
+            self.memory.save_message(role="assistant", content=res["response"])
+            bus.publish("assistant_response", res)
+            return res
 
         # 1. Check Fast Deterministic Intent (0ms latency, zero token cost)
         fast_result = self._handle_fast_intent(user_text, user_confirmed_action)

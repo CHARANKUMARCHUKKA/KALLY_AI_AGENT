@@ -118,10 +118,40 @@ def main():
     parser = argparse.ArgumentParser(description="Kally - Personal AI Assistant")
     parser.add_argument("--cli", action="store_true", help="Launch interactive CLI mode only")
     parser.add_argument("--voice", action="store_true", help="Launch interactive spoken voice dialogue mode")
+    parser.add_argument("--autonomous", action="store_true", help="Launch in continuous fully automated autonomous background daemon mode")
+    parser.add_argument("--goal", type=str, default=None, help="Execute an autonomous multi-step goal directly")
     parser.add_argument("--test-voice", action="store_true", help="Test neural voice synthesis")
     parser.add_argument("--status", action="store_true", help="Display system telemetry and diagnostics")
     parser.add_argument("--port", type=int, default=None, help="Port for the Desktop HUD")
     args = parser.parse_args()
+
+    if args.goal:
+        from core.autonomous_engine import autonomous_engine
+        print(BANNER)
+        print(f"[*] Initializing Autonomous Mission Execution...")
+        print(f"[*] Goal: '{args.goal}'\n")
+        SoundEffects.startup()
+        mission = autonomous_engine.execute_goal(args.goal)
+        print(f"\n[+] MISSION REPORT:")
+        print(mission["summary"])
+        return
+
+    if args.autonomous:
+        from core.autonomous_engine import autonomous_daemon
+        print(BANNER)
+        print(f"[*] Initializing Kally Fully Automated Autonomous Daemon Mode...")
+        print(f"[*] Operating in 100% Local Autonomous Mode on Drive D:.")
+        print(f"[*] Active Watchdogs: Telemetry Sentinel, Task Sentinel, Storage Integrity.")
+        print(f"[*] Press Ctrl+C to terminate autonomous daemon.\n")
+        SoundEffects.startup()
+        autonomous_daemon.start()
+        try:
+            while True:
+                time.sleep(2)
+        except KeyboardInterrupt:
+            print(f"\n[*] Autonomous daemon terminating gracefully.")
+            autonomous_daemon.stop()
+            return
 
     if args.status:
         telemetry = SystemTools.get_telemetry()

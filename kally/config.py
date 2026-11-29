@@ -80,6 +80,7 @@ class Config:
     DB_PATH = DATA_DIR / "kally_memory.db"
     TASKS_DB_PATH = DATA_DIR / "tasks.db"
     SCHEDULES_DB_PATH = DATA_DIR / "schedules.db"
+    MISSIONS_DB_PATH = DATA_DIR / "missions.db"
     SANDBOX_DIR = DATA_DIR / "sandbox"
 
 
