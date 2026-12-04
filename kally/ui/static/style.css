@@ -592,6 +592,86 @@ body {
   height: 15px;
 }
 
+/* Interactive Security Approval Banner */
+.approval-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 16px;
+  margin-bottom: 10px;
+  background: rgba(255, 59, 48, 0.12);
+  border: 1px solid var(--neon-red);
+  border-radius: 6px;
+  box-shadow: 0 0 18px rgba(255, 59, 48, 0.25);
+}
+
+.approval-banner.hidden {
+  display: none;
+}
+
+.approval-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+}
+
+.approval-badge {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  padding: 4px 8px;
+  background: var(--neon-red);
+  color: #050a10;
+  border-radius: 3px;
+}
+
+.approval-text {
+  font-family: var(--font-tech);
+  font-size: 13px;
+  color: #fff;
+}
+
+.approval-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.approval-btn {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 7px 14px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.approval-btn.confirm {
+  background: rgba(0, 243, 255, 0.18);
+  border: 1px solid var(--neon-cyan);
+  color: var(--neon-cyan);
+}
+
+.approval-btn.confirm:hover {
+  background: var(--neon-cyan);
+  color: #050a10;
+}
+
+.approval-btn.cancel {
+  background: rgba(255, 59, 48, 0.18);
+  border: 1px solid var(--neon-red);
+  color: var(--neon-red);
+}
+
+.approval-btn.cancel:hover {
+  background: var(--neon-red);
+  color: #050a10;
+}
+
 /* Keyframe Animations */
 @keyframes rotateClockwise {
   from { transform: rotate(0deg); }

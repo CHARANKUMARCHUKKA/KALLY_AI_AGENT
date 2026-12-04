@@ -21,8 +21,9 @@ from services.scheduler.scheduler import scheduler
 
 
 class AutonomousGoalEngine:
-    def __init__(self, supervisor: SupervisorAgent = None, db_path: Optional[Path] = None):
+    def __init__(self, supervisor: SupervisorAgent = None, db_path: Optional[Path] = None, react_loop: Any = None):
         self.supervisor = supervisor or SupervisorAgent()
+        self.react_loop = react_loop
         self.db_path = db_path or Config.MISSIONS_DB_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
@@ -91,10 +92,6 @@ class AutonomousGoalEngine:
         start_time = datetime.now()
         bus.publish("autonomous_mission_started", {"goal": goal})
 
-        tactical_steps = self.decompose_goal_to_tactical_steps(goal)[:max_steps]
-        trace: List[Dict[str, Any]] = []
-        observations: List[str] = []
-
         # Create mission record
         with self._get_connection() as conn:
             cursor = conn.execute(
@@ -102,6 +99,54 @@ class AutonomousGoalEngine:
                 (goal,)
             )
             mission_id = cursor.lastrowid
+
+        # 1. Try Dynamic LLM Tool-Calling ReAct Loop first if available
+        if self.react_loop is not None:
+            sys_prompt = (
+                f"You are Kally's autonomous mission planner for {Config.USER_NAME}. "
+                "Use the available tools step-by-step to accomplish the user's goal. "
+                "Inspect each tool observation before deciding your next step."
+            )
+            react_res = self.react_loop.run(
+                user_text=goal,
+                system_prompt=sys_prompt,
+                user_confirmed=user_confirmed
+            )
+            if react_res.get("handled"):
+                elapsed = round((datetime.now() - start_time).total_seconds(), 2)
+                trace = react_res.get("trace", [])
+                summary = react_res.get("response", "")
+                status = react_res.get("status", "COMPLETED")
+                now_iso = datetime.now().isoformat()
+
+                with self._get_connection() as conn:
+                    conn.execute("""
+                        UPDATE autonomous_missions
+                        SET status = ?, total_steps = ?, trace = ?, result_summary = ?, completed_at = ?
+                        WHERE id = ?
+                    """, (status, len(trace), json.dumps(trace, default=str), summary, now_iso, mission_id))
+
+                bus.publish("autonomous_mission_completed", {
+                    "mission_id": mission_id,
+                    "goal": goal,
+                    "summary": summary
+                })
+                return {
+                    "mission_id": mission_id,
+                    "status": status,
+                    "blocked": react_res.get("blocked", False),
+                    "pending_action": react_res.get("pending_action"),
+                    "goal": goal,
+                    "duration_sec": elapsed,
+                    "total_steps": len(trace),
+                    "trace": trace,
+                    "summary": summary
+                }
+
+        # 2. Offline Heuristic Fallback
+        tactical_steps = self.decompose_goal_to_tactical_steps(goal)[:max_steps]
+        trace: List[Dict[str, Any]] = []
+        observations: List[str] = []
 
         step_idx = 1
         for step_directive in tactical_steps:

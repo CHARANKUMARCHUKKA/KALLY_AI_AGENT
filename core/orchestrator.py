@@ -16,6 +16,7 @@ from agents.productivity_agent.agent import ProductivityAgent
 from agents.system_agent.agent import SystemAgent
 from agents.supervisor import SupervisorAgent
 from core.autonomous_engine import AutonomousGoalEngine, autonomous_daemon
+from core.react_agent import ReActAgentLoop
 from services.scheduler.scheduler import scheduler
 from services.scheduler.proactive_jobs import proactive_manager
 from .model_router import ModelRouter, LanguageType
@@ -47,16 +48,51 @@ class KallyOrchestrator:
         )
         self.router = ModelRouter()
         self.planner = TaskPlanner()
+        self.react_loop = ReActAgentLoop(llm_client=self.router.ollama, tool_registry=self.tools)
         self.scheduler = scheduler
         self.proactive_manager = proactive_manager
         self.proactive_manager.setup_default_proactive_jobs()
         self.scheduler.start()
-        self.autonomous_engine = AutonomousGoalEngine(supervisor=self.supervisor)
+        self.autonomous_engine = AutonomousGoalEngine(
+            supervisor=self.supervisor,
+            react_loop=self.react_loop
+        )
+        self.pending_confirmation: Optional[Dict[str, Any]] = None
 
     def shutdown(self):
         """Cleanly stops background services, scheduler, and autonomous daemons."""
         self.scheduler.stop()
         autonomous_daemon.stop()
+
+    def resolve_pending_confirmation(self, approved: bool) -> Dict[str, Any]:
+        """Executes or cancels a previously blocked high-risk action."""
+        if not self.pending_confirmation:
+            return {"response": f"There is no pending action awaiting confirmation, {Config.USER_NAME}.", "tool": None}
+
+        pending = self.pending_confirmation
+        self.pending_confirmation = None
+
+        if approved:
+            bus.publish("approval_resolved", {"approved": True, "original_text": pending["original_text"]})
+            return self.process(pending["original_text"], user_confirmed_action=True)
+
+        bus.publish("approval_resolved", {"approved": False, "original_text": pending["original_text"]})
+        msg = f"Action cancelled safely, {Config.USER_NAME}."
+        self.memory.save_message(role="assistant", content=msg)
+        res = {"response": msg, "tool": pending.get("tool"), "cancelled": True}
+        bus.publish("assistant_response", res)
+        return res
+
+    def _record_pending_if_blocked(self, result: Dict[str, Any], original_text: str) -> Dict[str, Any]:
+        """Stores pending confirmation state whenever ApprovalGate blocks an action."""
+        if result.get("blocked"):
+            self.pending_confirmation = {
+                "original_text": original_text,
+                "tool": result.get("tool"),
+                "reason": result.get("response")
+            }
+            result["requires_confirmation"] = True
+        return result
 
     def process(self, user_text: str, user_confirmed_action: bool = False) -> Dict[str, Any]:
         """Processes user directive with security gating and model routing."""
@@ -64,12 +100,21 @@ class KallyOrchestrator:
         if not user_text:
             return {"response": f"Standing by, {Config.USER_NAME}.", "tool": None}
 
+        # Check if user is responding to a pending confirmation prompt
+        lower_text = user_text.lower().strip()
+        if self.pending_confirmation and not user_confirmed_action:
+            if lower_text in ("confirm", "yes", "approve", "proceed", "allow", "ok confirm"):
+                self.memory.save_message(role="user", content=user_text)
+                return self.resolve_pending_confirmation(approved=True)
+            if lower_text in ("cancel", "no", "deny", "abort", "reject", "stop"):
+                self.memory.save_message(role="user", content=user_text)
+                return self.resolve_pending_confirmation(approved=False)
+
         # Save to memory & publish event
         self.memory.save_message(role="user", content=user_text)
         bus.publish("user_message", {"text": user_text})
 
         # 0. Check Autonomous Mission Goal
-        lower_text = user_text.lower().strip()
         if (
             lower_text.startswith("autonomous goal:") or
             lower_text.startswith("autonomous:") or
@@ -104,6 +149,7 @@ class KallyOrchestrator:
         # 1. Check Fast Deterministic Intent (0ms latency, zero token cost)
         fast_result = self._handle_fast_intent(user_text, user_confirmed_action)
         if fast_result:
+            fast_result = self._record_pending_if_blocked(fast_result, user_text)
             self.memory.save_message(role="assistant", content=fast_result["response"])
             bus.publish("assistant_response", fast_result)
             return fast_result
@@ -135,6 +181,40 @@ class KallyOrchestrator:
             response_text = self.router.cloud.generate(user_text, system_prompt, history=history)
 
         elif engine == "LOCAL":
+            history = self.memory.get_recent_history(limit=6)
+            react_res = self.react_loop.run(
+                user_text=user_text,
+                system_prompt=system_prompt,
+                history=history,
+                user_confirmed=user_confirmed_action
+            )
+            if react_res.get("handled"):
+                if react_res.get("blocked"):
+                    blocked_res = self._record_pending_if_blocked({
+                        "response": react_res.get("response"),
+                        "engine": "LOCAL_REACT",
+                        "language": lang.value,
+                        "blocked": True,
+                        "pending_action": react_res.get("pending_action"),
+                        "tool": (react_res.get("pending_action") or {}).get("tool")
+                    }, user_text)
+                    self.memory.save_message(role="assistant", content=blocked_res["response"])
+                    bus.publish("assistant_response", blocked_res)
+                    return blocked_res
+
+                response_text = react_res.get("response", "")
+                if response_text:
+                    self.memory.save_message(role="assistant", content=response_text)
+                    res = {
+                        "response": response_text,
+                        "engine": "LOCAL_REACT",
+                        "language": lang.value,
+                        "tools_used": react_res.get("tools_used", []),
+                        "tool": (react_res.get("tools_used") or [None])[-1]
+                    }
+                    bus.publish("assistant_response", res)
+                    return res
+
             response_text = self.router.ollama.generate(user_text, system_prompt)
             if not response_text:
                 response_text = self._generate_offline_dialogue(user_text, lang)

@@ -33,6 +33,11 @@ async def on_startup():
     server_loop = asyncio.get_running_loop()
 
 
+@app.on_event("shutdown")
+async def on_shutdown():
+    orchestrator.shutdown()
+
+
 def forward_bus_event(event_name: str, payload: dict):
     if connected_clients and server_loop and server_loop.is_running():
         try:
@@ -109,7 +114,9 @@ async def websocket_endpoint(websocket: WebSocket):
                     "text": reply_text,
                     "tool": result.get("tool"),
                     "engine": result.get("engine"),
-                    "language": lang
+                    "language": lang,
+                    "requires_confirmation": bool(result.get("requires_confirmation") or result.get("blocked")),
+                    "pending_action": result.get("pending_action")
                 })
 
                 # Speak response with language-specific voice
@@ -126,6 +133,20 @@ async def websocket_endpoint(websocket: WebSocket):
                     except Exception as e:
                         print(f"[TTS Generate Error] {e}")
 
+                await broadcast_all({"type": "state_change", "state": "READY"})
+
+            elif msg_type == "confirm_action":
+                approved = bool(data.get("approved", False))
+                await broadcast_all({"type": "state_change", "state": "PROCESSING"})
+                result = await asyncio.to_thread(orchestrator.resolve_pending_confirmation, approved)
+                await broadcast_all({
+                    "type": "assistant_message",
+                    "text": result.get("response", ""),
+                    "tool": result.get("tool"),
+                    "engine": result.get("engine", "SECURITY_GATE"),
+                    "language": result.get("language", "en"),
+                    "requires_confirmation": False
+                })
                 await broadcast_all({"type": "state_change", "state": "READY"})
 
             elif msg_type == "request_telemetry":

@@ -151,6 +151,18 @@
 
     <!-- Bottom Command & Voice Deck -->
     <footer class="hud-footer">
+      <!-- Interactive Security Approval Banner (hidden until ApprovalGate intercepts) -->
+      <div class="approval-banner hidden" id="approvalBanner">
+        <div class="approval-info">
+          <span class="approval-badge">SECURITY INTERCEPT</span>
+          <span class="approval-text" id="approvalText">Action requires confirmation.</span>
+        </div>
+        <div class="approval-actions">
+          <button class="approval-btn confirm" id="confirmActionBtn">CONFIRM &amp; EXECUTE</button>
+          <button class="approval-btn cancel" id="cancelActionBtn">CANCEL</button>
+        </div>
+      </div>
+
       <div class="input-deck">
         <button class="mic-btn" id="micBtn" title="Hold or Click for Voice Input">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

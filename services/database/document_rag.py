@@ -7,18 +7,30 @@ All databases and indices strictly stored on Drive D:.
 
 import sqlite3
 import re
+from contextlib import contextmanager
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 from kally.config import Config, DATA_DIR
+from services.database.embeddings import LocalEmbeddingProvider
 
 
 class DocumentRAGEngine:
     def __init__(self, db_path: Path = None):
         self.db_path = str(db_path or (DATA_DIR / "kally_memory.db"))
+        self.embedder = LocalEmbeddingProvider()
         self._init_db()
 
+    @contextmanager
+    def _get_connection(self):
+        conn = sqlite3.connect(self.db_path)
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+
     def _init_db(self):
-        with sqlite3.connect(self.db_path) as conn:
+        with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS documents (
@@ -37,9 +49,15 @@ class DocumentRAGEngine:
                     chunk_index INTEGER,
                     location TEXT,
                     content TEXT,
+                    embedding BLOB,
                     FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
                 )
             """)
+            # Migrate older databases lacking the embedding column
+            cursor.execute("PRAGMA table_info(document_chunks)")
+            cols = {row[1] for row in cursor.fetchall()}
+            if "embedding" not in cols:
+                cursor.execute("ALTER TABLE document_chunks ADD COLUMN embedding BLOB")
             conn.commit()
 
     # --- Document Parsers ---
@@ -133,7 +151,7 @@ class DocumentRAGEngine:
         if not parsed_sections:
             return {"status": "error", "message": "Document contains no readable text."}
 
-        with sqlite3.connect(self.db_path) as conn:
+        with self._get_connection() as conn:
             cursor = conn.cursor()
             # Insert or replace document record
             cursor.execute("""
@@ -150,10 +168,12 @@ class DocumentRAGEngine:
 
             chunk_count = 0
             for sec_idx, sec in enumerate(parsed_sections):
+                vec = self.embedder.embed(sec["content"])
+                vec_blob = LocalEmbeddingProvider.to_bytes(vec)
                 cursor.execute("""
-                    INSERT INTO document_chunks (doc_id, chunk_index, location, content)
-                    VALUES (?, ?, ?, ?)
-                """, (doc_id, sec_idx, sec["location"], sec["content"]))
+                    INSERT INTO document_chunks (doc_id, chunk_index, location, content, embedding)
+                    VALUES (?, ?, ?, ?, ?)
+                """, (doc_id, sec_idx, sec["location"], sec["content"], vec_blob))
                 chunk_count += 1
             conn.commit()
 
@@ -164,21 +184,23 @@ class DocumentRAGEngine:
             "format": ext
         }
 
-    # --- Retrieval & RAG ---
+    # --- Retrieval & RAG (Hybrid Vector + Keyword Search) ---
     def query(self, question: str, limit: int = 3) -> List[Dict[str, Any]]:
-        """Retrieves most relevant document chunks with source citations."""
-        stopwords = {"what", "does", "the", "and", "is", "for", "with", "this", "that", "from"}
+        """Retrieves most relevant document chunks using hybrid semantic + keyword ranking."""
+        stopwords = {"what", "does", "the", "and", "is", "for", "with", "this", "that", "from", "are", "how", "who"}
         words = [w.lower() for w in re.findall(r"\w+", question)]
         keywords = [w for w in words if len(w) >= 2 and w not in stopwords]
         if not keywords:
             keywords = words
 
+        query_vec = self.embedder.embed(question)
+
         results = []
-        with sqlite3.connect(self.db_path) as conn:
+        with self._get_connection() as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
             cursor.execute("""
-                SELECT c.id, c.location, c.content, d.file_name, d.file_path
+                SELECT c.id, c.location, c.content, c.embedding, d.file_name, d.file_path
                 FROM document_chunks c
                 JOIN documents d ON c.doc_id = d.id
             """)
@@ -187,17 +209,31 @@ class DocumentRAGEngine:
             scored = []
             for row in all_chunks:
                 content_lower = row["content"].lower()
-                score = sum(content_lower.count(k) for k in keywords)
-                if score > 0:
-                    scored.append((score, row))
+                kw_hits = sum(content_lower.count(k) for k in keywords)
+                kw_norm = min(1.0, kw_hits / 3.0)
+
+                if row["embedding"]:
+                    chunk_vec = LocalEmbeddingProvider.from_bytes(row["embedding"])
+                    if chunk_vec.shape != query_vec.shape:
+                        chunk_vec = self.embedder.embed(row["content"])
+                else:
+                    chunk_vec = self.embedder.embed(row["content"])
+
+                sem_score = max(0.0, LocalEmbeddingProvider.cosine_similarity(query_vec, chunk_vec))
+                hybrid_score = round((0.70 * sem_score) + (0.30 * kw_norm), 4)
+
+                if hybrid_score >= 0.10 or kw_hits > 0:
+                    scored.append((hybrid_score, sem_score, kw_hits, row))
 
             scored.sort(key=lambda x: x[0], reverse=True)
-            for score, row in scored[:limit]:
+            for hybrid_score, sem_score, kw_hits, row in scored[:limit]:
                 results.append({
                     "file_name": row["file_name"],
                     "location": row["location"],
                     "excerpt": row["content"][:400] + "...",
-                    "relevance_score": score
+                    "relevance_score": hybrid_score,
+                    "semantic_score": round(sem_score, 4),
+                    "keyword_hits": kw_hits
                 })
 
         return results

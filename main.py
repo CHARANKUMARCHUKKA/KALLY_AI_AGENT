@@ -119,6 +119,7 @@ def main():
     parser.add_argument("--cli", action="store_true", help="Launch interactive CLI mode only")
     parser.add_argument("--voice", action="store_true", help="Launch interactive spoken voice dialogue mode")
     parser.add_argument("--autonomous", action="store_true", help="Launch in continuous fully automated autonomous background daemon mode")
+    parser.add_argument("--tray", action="store_true", help="Launch Kally in Windows System Tray background mode")
     parser.add_argument("--goal", type=str, default=None, help="Execute an autonomous multi-step goal directly")
     parser.add_argument("--test-voice", action="store_true", help="Test neural voice synthesis")
     parser.add_argument("--status", action="store_true", help="Display system telemetry and diagnostics")
@@ -152,6 +153,17 @@ def main():
             print(f"\n[*] Autonomous daemon terminating gracefully.")
             autonomous_daemon.stop()
             return
+
+    if args.tray:
+        from kally.ui.tray import KallyTrayApp
+        target_port = args.port or Config.HUD_PORT
+        if is_port_in_use(target_port, Config.HUD_HOST):
+            target_port = find_available_port(target_port + 1, Config.HUD_HOST)
+        Config.HUD_PORT = target_port
+        print(f"[*] Launching Kally System Tray App (HUD Port {target_port})...")
+        tray = KallyTrayApp(port=target_port, server_runner=run_hud_server)
+        tray.run()
+        return
 
     if args.status:
         telemetry = SystemTools.get_telemetry()

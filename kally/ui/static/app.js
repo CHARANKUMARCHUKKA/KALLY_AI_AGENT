@@ -55,6 +55,10 @@ const userInput = document.getElementById('userInput');
 const sendBtn = document.getElementById('sendBtn');
 const micBtn = document.getElementById('micBtn');
 const ttsAudio = document.getElementById('ttsAudio');
+const approvalBanner = document.getElementById('approvalBanner');
+const approvalText = document.getElementById('approvalText');
+const confirmActionBtn = document.getElementById('confirmActionBtn');
+const cancelActionBtn = document.getElementById('cancelActionBtn');
 const visualizerCanvas = document.getElementById('visualizerCanvas');
 const vCtx = visualizerCanvas.getContext('2d');
 
@@ -124,6 +128,15 @@ function handleServerMessage(msg) {
     case 'assistant_message':
       logMessage('KALLY', msg.text, 'assistant');
       synth.playChime(1046, 'sine', 0.15);
+      if (approvalBanner) {
+        if (msg.requires_confirmation) {
+          approvalText.textContent = msg.text;
+          approvalBanner.classList.remove('hidden');
+          synth.playChime(440, 'sawtooth', 0.18);
+        } else {
+          approvalBanner.classList.add('hidden');
+        }
+      }
       break;
 
     case 'play_audio':
@@ -197,6 +210,24 @@ function sendUserMessage(text) {
 function sendQuickCommand(cmd) {
   synth.playChime(750, 'sine', 0.12);
   sendUserMessage(cmd);
+}
+
+if (confirmActionBtn) {
+  confirmActionBtn.addEventListener('click', () => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    approvalBanner.classList.add('hidden');
+    logMessage('YOU', '[CONFIRMED ACTION]', 'user');
+    ws.send(JSON.stringify({ type: 'confirm_action', approved: true }));
+  });
+}
+
+if (cancelActionBtn) {
+  cancelActionBtn.addEventListener('click', () => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    approvalBanner.classList.add('hidden');
+    logMessage('YOU', '[CANCELLED ACTION]', 'user');
+    ws.send(JSON.stringify({ type: 'confirm_action', approved: false }));
+  });
 }
 
 // Telemetry
